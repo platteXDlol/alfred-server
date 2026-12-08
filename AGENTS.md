@@ -1,0 +1,42 @@
+# AGENTS.md – alfred-server
+
+The backend ("brain") of **Alfred**, a local-first home assistant for anyone.
+Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
+[docs/STORIES.md](docs/STORIES.md) (personas, user stories), [docs/TICKETS.md](docs/TICKETS.md) (work items).
+
+## Repos
+| Repo | Role |
+|---|---|
+| [alfred-protocol](https://github.com/platteXDlol/alfred-protocol) | **Contract**: `openapi.yaml` (HTTP API), `PROTOCOL.md` (devices). This server implements it. |
+| `alfred-server` (this) | Backend in Go |
+| [alfred-web](https://github.com/platteXDlol/alfred-web) | Dashboard in Svelte 5, served by this server |
+
+## Stack (decided)
+- **Go**, single binary, small Docker image – chosen for low RAM and fast production behaviour.
+- **SQLite** for all data (one file, easy backup).
+- Providers (STT, LLM, TTS, search, Home Assistant) are reached via API or MCP; local or cloud is the user's choice.
+- Exact Go version, libraries and tools are decided in ticket T1 and the tickets that need them (ask first).
+
+## Working rules (all Alfred repos – mandatory)
+
+1. **Test-driven development.** Write or change a test first, run it, see it fail, then write the code. A bug fix starts with a test that reproduces the bug.
+2. **Ask before any decision.** Design, naming, dependencies, behaviour, tools: offer 2–3 options with a recommendation and wait for the owner's answer. Do not invent requirements. Record decisions in the PR description (and in `alfred-server/docs/SPEC.md` → Decision Log when they are project-wide).
+3. **One branch per thing.** Branch names: `feat/…`, `fix/…`, `docs/…`, `refactor/…`, `test/…`, `chore/…`, `ci/…`. Never put two unrelated things in one branch. Branch from an up-to-date `main`.
+4. **Every change goes through a pull request. Never merge yourself** – the owner reviews and merges. Never commit or push to `main`. Never force-push. Never rewrite pushed history.
+5. **Commits:** `type(scope): short summary` in English; small, one logical step each. Before committing run `git status` and `git diff --staged`; no secrets, no unrelated files.
+6. **Verify before saying done:** run the full test suite, linter and type/contract checks yourself and read the output. The PR description says what changed, which tests prove it, and what was not checked.
+7. **Secrets** never go into tracked files. Use `.env` (gitignored) and `.env.example` with placeholders.
+8. Code, identifiers, comments, commit messages and PR text are in English.
+
+## Rules specific to this repo
+
+- **The contract leads.** Implement exactly what `alfred-protocol` says. If the contract is wrong or missing something, stop and propose a PR to `alfred-protocol` first – never invent endpoints or fields here.
+- Every HTTP response in tests is validated against `openapi.yaml` (from ticket T2 on).
+- Keep packages small and focused; no "god files". A voice turn is composed of small stages.
+- Provider calls are always behind interfaces so tests use fakes; tests never need a GPU, network or real API keys.
+- Voice replies must never hang on a failing provider: every external call has a timeout.
+- Reference implementation: `/opt/projects/alfred/whoming-slowcore` (TypeScript, owner's private repo). Use it as a template for behaviour and test cases; it stays untouched.
+
+## Commands
+
+Defined in ticket T1 (expected: build, test, vet, lint, one combined check command). Update this section in T1.

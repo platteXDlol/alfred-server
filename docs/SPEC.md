@@ -1,0 +1,140 @@
+# Alfred
+
+Draft v0.1 (2026-12-07). User stories with acceptance details: [STORIES.md](STORIES.md).
+
+## Working rules (all Alfred repos)
+- Test-driven development always: failing test first, then code.
+- Ask the user before any decision (design, naming, dependency, behaviour).
+- One branch per thing (`feat/…`, `fix/…`, `docs/…`, `refactor/…`, `test/…`, `chore/…`, `ci/…`); never mix two things in one branch.
+- Every change goes through a PR. The agent never merges; the user merges.
+
+## Goal
+A local-first home assistant **for anyone** that can do what Alexa or Gemini can, and more:
+smart home (Home Assistant MCP), web search, memory that follows up on your life, study
+help (flashcards), and visible, human-like control of desktop and phone.
+Simple commands feel instant (≤ 1.5 s); deep questions may take longer (≤ ~15 s, with filler).
+Alfred is a character: 3D on a Pepper's ghost phone, 2D buddy or circle/wave on the desktop,
+and he can jump from the phone onto the screen.
+
+Success = a self-hoster installs the backend in < 30 min, adds any device they like, and
+uses Alfred daily instead of Alexa/Gemini.
+
+## Users and roles
+- **Master** – owner/admin; character, butler, memory, study help, PC/phone control.
+- **Household member** – voice only, non-technical; lights, timers, weather, questions.
+- **Self-hoster** – installs and maintains backend and devices.
+- v1: one admin account. Multiple users, voice recognition and roles (admin/member/guest/child)
+  are **Could** (US-13, US-20).
+
+## Architecture
+Hub and add-ons, **separate repos**. The backend is the only required part; every device is
+an optional add-on that talks to the backend only through a **documented, versioned protocol**.
+
+| Repo | Role | Start from |
+|---|---|---|
+| `alfred-protocol` | **Contract**: HTTP API (OpenAPI 3.1), device protocol (`PROTOCOL.md` + JSON schemas), versioned by git tags | new |
+| `alfred-server` | Brain (Go): voice turn (STT → LLM → tools → TTS), MCP tools, memory, scheduler, permissions, device registry | new, slowcore as **template** |
+| `alfred-web` | **Main frontend**: web dashboard (setup wizard, settings, devices, memory, flashcards, permissions, chat with circle/wave). Svelte 5. Served by the backend, own repo. | new |
+| `alfred-desktop` | **One** desktop add-on (Windows, Linux, macOS): PC control + look (circle/wave or 2D buddy, can float over all windows) | new |
+| `alfred-phone` | Phone assistant app, like Gemini: circle overlay **only when spoken to**, phone control | new |
+| `alfred-hologram` | Pepper's ghost phone app: **only shows the 3D character** (emotions, idle, clothes, scenes), receives the jump | `alfred/` Android app |
+| `alfred-esp32` | Satellite firmware/config (mic + speaker, room) | new or ESPHome |
+
+Backend and web are built and tested **independently against the contract**: web uses a mock
+server generated from `openapi.yaml`, the server has contract tests against the same file.
+
+Providers (STT, LLM, TTS, search, memory, smart home) are reached via **API or MCP**, so the
+user decides per provider whether it runs locally or in the cloud.
+
+## Features
+**Milestones** (order proposed, see open questions):
+- **M1 Brain** (`alfred-server`, `alfred-web`), split into **M1a** (US-1, 2, 3, 5, 14, 21) and
+  **M1b** (US-4, 15, 17): US-1 fast commands, US-2 deep questions with
+  web search, US-3 memory + follow-ups, US-4 flashcards, US-5 easy install, US-14 local first /
+  privacy, US-15 timers/weather/briefing/shopping list, US-17 personality presets, US-21 modular setup.
+- **M2 Hands** (`alfred-desktop`): US-6 visible human-like control + permission file, US-7 apps
+  and media, US-8 multi-step routines, US-9 desktop presence.
+- **M3 Body** (`alfred-hologram`, `alfred-desktop`): US-10 3D character (Pepper's ghost, emotions,
+  idle, clothes, scenes, context), US-11 jump phone ↔ screen.
+- **M4 House** (`alfred-esp32`, `alfred-phone`): US-12 ESP32 rooms, US-16 phone control,
+  US-18 proactive speech with presence, US-19 updates and backups.
+- **Could (later)**: US-13 voice recognition and roles, US-20 child mode.
+
+## Non-goals (v1)
+- No hosted Alfred service. (Cloud **providers** are allowed – the user's choice via API/MCP.)
+- Language: **English only** in v1; other languages later.
+- No iOS apps (Android only).
+- Alfred never buys or pays.
+- No face recognition; presence comes from Home Assistant sensors and recent conversation.
+- No access from outside the home network except via the user's own VPN.
+
+## Data model (first sketch)
+Core (M1a): person (one in v1), rooms, devices, providers, settings, sessions/turns with
+timings, per-person `USER.md` / `MEMORY.md`.
+Later: devices (type, room, capabilities, position relative to screen for the jump),
+rooms, reminders/scheduled jobs, timers, flashcard decks + cards + review stats,
+routines, permission file (per device, allow-list), proactive-speech settings per room.
+
+## Auth and permissions
+- Dashboard: single account (username + password, HttpOnly session cookie; slowcore behaviour as template).
+- Devices: paired with the backend, each with its own revocable token.
+- Actions on PC/phone: **permission file** (allow-list per action/app, e.g. "open any file"
+  or "only Word, YT Music, Discord"); risky actions (send, delete, close unsaved) ask first;
+  "Alfred, stop" or user input interrupts at once.
+
+## Interfaces
+- Web dashboard (`alfred-web`) + HTTP API (contract in `alfred-protocol/openapi.yaml`).
+- Device protocol (voice + Alfred events: state, emotion, text, commands, handover) over Wyoming (decided); browser push-to-talk over WebSocket (`alfred-protocol/PROTOCOL.md`).
+- MCP client for tools (Home Assistant, search, …).
+
+## Deployment
+Backend: small Docker image (single Go binary + web build) + compose. Add-ons: own releases
+(APK, desktop installers, firmware image).
+
+## Acceptance criteria
+Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
+
+## Risks and open questions
+1. Milestone order M1 → M2 → M3 → M4 – assumed ok (user did not object), confirm.
+2. Jump direction (US-11): phone position set once in the dashboard – assumed ok, confirm.
+4. Desktop input emulation details.
+   Risk: Linux **Wayland** restricts input emulation and always-on-top overlays; macOS needs accessibility permission.
+5. `alfred-phone` control on Android: Accessibility Service + default-assistant role –
+   fine for sideloaded APKs, risky for Play Store.
+6. ESP32: own firmware vs. ESPHome voice config vs. existing Wyoming satellite firmware.
+8. Flashcard decks: how they get in (dashboard editor, CSV, Quizlet import, generate from text)?
+9. Personality presets: defined later (user decision).
+10. Branch protection on `main` (user sets it in GitHub).
+
+## Decision Log
+- 2026-12-07 – Multi-repo hub + add-ons – user wants a normal user to set up only the backend and add any device; everything combinable.
+- 2026-12-07 – Main frontend = web dashboard (`alfred-web`) – reachable from every device without install.
+- 2026-12-07 – One desktop add-on (control + look) – only one program on the PC; look is a setting.
+- 2026-12-07 – Two phone apps: `alfred-hologram` (3D only) and `alfred-phone` (Gemini-like assistant with control) – different devices and purposes.
+- 2026-12-07 – Providers via API/MCP, local or cloud is the user's choice – local first, not local only.
+- 2026-12-07 – English only in v1 – keeps prompts, voices and tests simple.
+- 2026-12-07 – Human-style typing is a setting; permissions in a file with allow-lists – user request.
+- 2026-12-07 – US-13 and US-20 are Could – nice, not needed for v1.
+- 2026-12-07 – Device protocol = Wyoming + Alfred events – existing code and satellites already speak Wyoming; one connection per device.
+- 2026-12-07 – Fast path = intent matcher first, small fast LLM as fallback, full LLM for the rest – fast and reliable for fixed commands, flexible for free phrasing.
+- 2026-12-07 – Desktop add-on = Tauri (Rust + web UI) – small, overlay and 2D model reuse web tech.
+- 2026-12-07 – Backend = clean new `alfred-server`; slowcore stays untouched as reference – Alfred's core (persons, devices, rooms, scheduler, permissions) differs from slowcore's agent/dashboard model; most of slowcore would be deleted or rewritten.
+- 2026-12-07 – Working rules: TDD, ask before decisions, one branch per thing, PR always, user merges – user rule.
+- 2026-12-07 – Permission file lives on the executing device (desktop/phone), server cannot exceed it – a compromised server or token cannot widen rights.
+- 2026-12-07 – Actions triggered after reading untrusted content (web results, messages) always need confirmation – prompt-injection protection.
+- 2026-12-07 – M1 split into M1a (voice loop, HA fast path, web search, memory, setup) and M1b (scheduler, flashcards, personality presets) – M1 had 9 stories, too big.
+- 2026-12-07 – `person` table from the start, exactly one person in v1 – avoids an expensive migration for US-13 later.
+- 2026-12-07 – Latency: automated tests with fake providers check the server share; real end-to-end times measured on user hardware and shown in the dashboard – targets depend on hardware.
+- 2026-12-07 – Devices: LAN only, pairing code from dashboard, one revocable token per device; TLS optional via reverse proxy – simple setup for anyone.
+- 2026-12-07 – GitHub: user creates repos, agent clones to /opt/projects/alfred and contributes as HLC-Penumbra via PRs – user decision.
+- 2026-12-07 – Planning docs move to `alfred-server/docs/` – first repo anyone sees, next to protocol docs.
+- 2026-12-08 – Licence MPL-2.0 for all repos – anyone (also companies) may use and modify; changes to Alfred's files stay open, own new files may be closed; copyright notices stay. Limit: does not cover pure SaaS use.
+- 2026-12-08 – Backend = Go (supersedes TypeScript) – user wants lightweight and fast in production: single small binary, ~10–20 MB RAM, small image. Consequence: slowcore is a template, not copied code.
+- 2026-12-08 – Frontend = Svelte 5 – smallest bundle, fast, reusable later in the Tauri desktop UI.
+- 2026-12-08 – Database = SQLite – no extra server, lowest RAM, one-file backup.
+- 2026-12-08 – Contract-first in separate repo `alfred-protocol` (OpenAPI 3.1 + PROTOCOL.md + JSON schemas, git tags) – backend, web and add-ons are built and tested independently by separate agents.
+- 2026-12-08 – US-1 intents via Home Assistant's built-in intents first; own matcher maybe later – less code, HA knows devices and rooms.
+- 2026-12-08 – Web search via a generic search-provider interface (API), user picks SearXNG/Brave/Tavily/… – user choice.
+- 2026-12-08 – Hindsight/Honcho in M1b; M1a uses built-in memory only – smaller M1a.
+- 2026-12-08 – First test device = push-to-talk in the web dashboard – any user can try Alfred without extra hardware.
+- 2026-12-08 – Repos: platteXDlol/alfred-server, alfred-web, alfred-protocol (public), cloned to /opt/projects/alfred/.

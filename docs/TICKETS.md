@@ -1,0 +1,110 @@
+# alfred-server – tickets M1a
+
+One ticket = one branch = one PR, test first, the owner merges. Each ticket ≈ half a day.
+**Q** = open decision: ask the owner before implementing.
+Contract: [alfred-protocol](https://github.com/platteXDlol/alfred-protocol) (`openapi.yaml`, `PROTOCOL.md`).
+Reference implementation (TypeScript, private, on the owner's machine):
+`/opt/projects/alfred/whoming-slowcore` – use it as a **template for behaviour and tests**, do not copy code blindly.
+
+**T1 Project skeleton** – `chore/skeleton`
+Go module, `cmd/alfred-server`, `GET /api/v1/health` (returns version + protocol version),
+test setup, lint, multi-stage Dockerfile (small final image), `compose.yml`, GitHub Actions CI.
+Q: Go version; router (recommended: standard library `net/http`); linter (recommended: golangci-lint);
+base image (distroless vs. alpine vs. scratch).
+- Given a fresh clone, when I run the check command, then build, vet, lint and tests pass.
+- Given the image, when it starts, then `/api/v1/health` returns 200.
+Deps: none.
+
+**T2 Contract tests** – `test/contract`
+Pin `alfred-protocol` at a version; a test helper validates every HTTP response in tests
+against `openapi.yaml`. Q: how to pin (git submodule vs. copied file + version check) and which validator library.
+- Given a handler returning a field not in the contract, then the test fails.
+Deps: T1, protocol P1.
+
+**T3 Database foundation** – `feat/db-foundation`
+SQLite + embedded SQL migrations. Tables `person` (exactly one in v1), `room`, `device`.
+Q: SQLite driver (pure Go `modernc.org/sqlite` – no CGO, simpler builds – vs. `mattn/go-sqlite3`);
+migration tool (own small runner vs. goose).
+- Given an empty data dir, when the server starts, then migrations run once and one person exists.
+Deps: T1.
+
+**T4 Setup and login** – `feat/auth`
+`/setup`, `/auth/*` per contract: owner account, password hashing, HttpOnly session cookie,
+password change ends other sessions, login rate limit, reset command (`alfred-server reset-password`),
+encryption key generated once in the data dir. Template: slowcore `src/auth/`, `test/auth.test.ts`.
+- Given setup is done, then `POST /setup` returns 409 and wrong credentials return 401.
+Deps: T2, T3.
+
+**T5 Providers** – `feat/providers`
+`/providers*` per contract: OpenAI-/Anthropic-compatible, keys encrypted at rest, test + model/voice discovery.
+Template: slowcore `src/providers/`.
+- Given URL + key, when I test, then models are listed; no response ever contains the key.
+Deps: T4.
+
+**T6 Rooms and devices + pairing** – `feat/devices`
+`/rooms*`, `/devices*` per contract; pairing code (short-lived, single use) → device token (stored hashed); revoke.
+- Given a used or expired code, then pairing returns 401.
+Deps: T4.
+
+**T7 Wyoming transport + hello** – `feat/wyoming-transport`
+Wyoming framing (header, data, payload; size limits), TCP listener, `alfred-hello` / `alfred-welcome`,
+version check, revoked-token refusal. Template: slowcore `src/protocol/`, `src/transport/wyoming/`.
+- Given a malformed or oversized frame, then the connection closes with `error` and the server keeps running.
+Deps: T6, protocol P2.
+
+**T8 Voice turn v1** – `feat/voice-turn`
+audio → STT → full LLM (streaming) → TTS (streaming) back to the device, plus `alfred-state` / `alfred-text`.
+Small packages, no god file. Tested end-to-end with fake providers.
+- Given fake providers, when a device sends a turn, then it receives TTS audio and state events in order.
+Deps: T5, T7.
+
+**T9 Browser transport** – `feat/browser-transport`
+Wyoming over WebSocket for dashboard push-to-talk, per protocol P3.
+Deps: T8, protocol P3.
+
+**T10 Settings** – `feat/settings`
+`/settings` per contract (assistant name, form of address, model choices, Home Assistant, search; secrets write-only).
+Deps: T5.
+
+**T11 Home Assistant connection** – `feat/home-assistant`
+MCP client to the Home Assistant MCP server + `/settings/home-assistant/test`.
+Q: Go MCP library (official `modelcontextprotocol/go-sdk` recommended).
+- Given HA is down, when Alfred needs it, then he says so within the time limit instead of hanging.
+Deps: T10.
+
+**T12 Fast path 1: Home Assistant intents** – `feat/fast-path-ha-intents`
+Transcript goes first to Home Assistant's own intent handling; if HA handles it, answer briefly and stop.
+Q: HA conversation API via REST vs. via MCP.
+- Given fakes, then intent + HA call + reply start < 300 ms server time; unhandled text continues.
+Deps: T8, T11.
+
+**T13 Fast path 2: small model** – `feat/fast-path-model`
+Unhandled short commands go to the configured fast model with HA tools; questions go to the full model.
+Q: how to decide "command vs. question" (rule vs. fast model classifies).
+Deps: T12.
+
+**T14 Web search + filler** – `feat/web-search`
+Search-provider interface (SearXNG, Brave, Tavily; user picks) + `/settings/search/test`;
+immediate filler phrase when the full/search path is taken; search results marked untrusted
+(actions after reading them need confirmation).
+- Given a search question, then a filler is sent within 1 s (fakes); sources are named on request.
+Deps: T8, T10.
+
+**T15 Memory** – `feat/memory`
+Per-person `USER.md` / `MEMORY.md` with size limits, `memory` tool (add/replace/remove), session search,
+`/memory/*`, `/sessions` per contract. Template: slowcore `src/memory/files.ts`, `sessions.ts`.
+- Given a full file, when the tool adds an entry that does not fit, then it errors and nothing is lost.
+Deps: T8.
+
+**T16 Default personality** – `feat/personality-default`
+Built-in butler system prompt using assistant name and form of address. (Presets = M1b.)
+Deps: T8, T10.
+
+**T17 Turn timings** – `feat/turn-timings`
+Store per-turn path and timings; `GET /turns` per contract.
+Deps: T8.
+
+**T18 Release image + quick install** – `docs/quick-install`
+CI publishes the image (with the `alfred-web` build inside); `compose.image.yml`; quick-install
+guide (< 30 min to first answer). Q: how the web build gets into the image (release artifact vs. build stage).
+Deps: T1–T17, web W1.
