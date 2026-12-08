@@ -34,7 +34,7 @@ func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
+	_ = res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("health status = %d, want 200", res.StatusCode)
 	}
