@@ -1,0 +1,51 @@
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+)
+
+func TestHTTPAddr(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+
+	if got := httpAddr(getenv); got != ":8080" {
+		t.Errorf("default = %q, want :8080", got)
+	}
+	env["ALFRED_HTTP_ADDR"] = "127.0.0.1:9000"
+	if got := httpAddr(getenv); got != "127.0.0.1:9000" {
+		t.Errorf("override = %q, want 127.0.0.1:9000", got)
+	}
+}
+
+func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, ln, "test") }()
+
+	res, err := http.Get("http://" + ln.Addr().String() + "/api/v1/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("health status = %d, want 200", res.StatusCode)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve returned %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("serve did not stop after the context ended")
+	}
+}
