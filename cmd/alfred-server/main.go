@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
 )
@@ -48,7 +49,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, version)
+	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database)))
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".
@@ -67,10 +68,10 @@ func httpAddr(getenv func(string) string) string {
 	return ":8080"
 }
 
-// serve answers HTTP requests on ln until ctx ends, then shuts down gracefully.
-func serve(ctx context.Context, ln net.Listener, version string) error {
+// serve answers HTTP requests on ln with h until ctx ends, then shuts down gracefully.
+func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 	srv := &http.Server{
-		Handler: httpapi.NewHandler(version),
+		Handler: h,
 		// No Read/WriteTimeout: they would cut streaming responses and the voice WebSocket.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
