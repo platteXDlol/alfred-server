@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  # standard = errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - bodyclose # HTTP response bodies are closed
+    - errorlint # errors are compared with errors.Is/As
+    - gosec # common security mistakes
+    - misspell
+formatters:
+  enable:
+    - gofmt
+    - goimports

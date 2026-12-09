@@ -138,3 +138,4 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-08 – Hindsight/Honcho in M1b; M1a uses built-in memory only – smaller M1a.
 - 2026-12-08 – First test device = push-to-talk in the web dashboard – any user can try Alfred without extra hardware.
 - 2026-12-08 – Repos: platteXDlol/alfred-server, alfred-web, alfred-protocol (public), cloned to /opt/projects/alfred/.
+- 2026-12-08 – Server stack (T1): Go 1.27, standard library `net/http` router, golangci-lint v2, `make check` as the one check command, final image `distroless/static-debian12:nonroot`, config via env (`ALFRED_HTTP_ADDR`, default `:8080`) – no router dependency needed since Go 1.22; distroless is tiny, non-root, has CA certs and no shell. Consequence: builds are CGO-free (affects the SQLite driver choice in T3).

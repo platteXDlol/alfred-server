@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          install-only: true
+      - run: make check
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t alfred-server:ci --build-arg VERSION=ci .
+      - name: Image starts and /api/v1/health returns 200
+        run: |
+          docker run -d --name alfred -p 8080:8080 alfred-server:ci
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors \
+            http://localhost:8080/api/v1/health
+      - name: Container logs
+        if: always()
+        run: docker logs alfred

@@ -11,6 +11,8 @@ Go module, `cmd/alfred-server`, `GET /api/v1/health` (returns version + protocol
 test setup, lint, multi-stage Dockerfile (small final image), `compose.yml`, GitHub Actions CI.
 Q: Go version; router (recommended: standard library `net/http`); linter (recommended: golangci-lint);
 base image (distroless vs. alpine vs. scratch).
+Decided: Go 1.27, `net/http`, golangci-lint v2.15.0, distroless static nonroot, `make check`,
+`ALFRED_HTTP_ADDR` (default `:8080`).
 - Given a fresh clone, when I run the check command, then build, vet, lint and tests pass.
 - Given the image, when it starts, then `/api/v1/health` returns 200.
 Deps: none.

@@ -1,0 +1,8 @@
+# Local build and run: docker compose up --build
+services:
+  alfred-server:
+    build: .
+    image: alfred-server:dev
+    ports:
+      - "8080:8080"
+    restart: unless-stopped

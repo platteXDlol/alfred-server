@@ -15,7 +15,7 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 - **Go**, single binary, small Docker image – chosen for low RAM and fast production behaviour.
 - **SQLite** for all data (one file, easy backup).
 - Providers (STT, LLM, TTS, search, Home Assistant) are reached via API or MCP; local or cloud is the user's choice.
-- Exact Go version, libraries and tools are decided in ticket T1 and the tickets that need them (ask first).
+- Go 1.27, standard library `net/http` router, golangci-lint v2, final image `distroless/static-debian12:nonroot` (T1). Further libraries are decided in the tickets that need them (ask first).
 
 ## Working rules (all Alfred repos – mandatory)
 
@@ -39,4 +39,14 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 
 ## Commands
 
-Defined in ticket T1 (expected: build, test, vet, lint, one combined check command). Update this section in T1.
+Needs Go 1.27 and golangci-lint v2.15.0.
+
+```sh
+make check   # vet + lint + test + build – run before every commit; CI runs the same
+make test    # go test -race ./...
+make lint    # golangci-lint run (config: .golangci.yml)
+make build   # static binary in bin/alfred-server (VERSION=x.y.z sets the version)
+docker build -t alfred-server .          # image (distroless, non-root)
+```
+
+Configuration (env): `ALFRED_HTTP_ADDR` – HTTP listen address, default `:8080`.
