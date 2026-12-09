@@ -5,7 +5,7 @@ Home Assistant, web search, memory that follows up on your life, study help, and
 visible control of your desktop and phone. Devices (browser, desktop, phone, Pepper's ghost
 hologram, ESP32 satellites) are optional add-ons that connect to this server.
 
-Status: **M1a in progress** – skeleton only (`GET /api/v1/health`). See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
+Status: **M1a in progress** – health, first-time setup and owner login. See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Run
 
@@ -13,7 +13,8 @@ Status: **M1a in progress** – skeleton only (`GET /api/v1/health`). See [docs/
 docker compose up --build        # http://localhost:8080/api/v1/health
 ```
 
-Data (SQLite database) lives in the `alfred-data` volume at `/data`; back up that volume.
+Data (SQLite database and `secret.key`) lives in the `alfred-data` volume at `/data`; back up that volume.
+Forgot the password? `docker compose exec alfred-server /alfred-server reset-password`.
 
 Development: Go 1.27 and golangci-lint v2, then `make check`.
 

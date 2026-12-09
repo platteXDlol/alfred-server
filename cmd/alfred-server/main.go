@@ -13,8 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
+	"github.com/platteXDlol/alfred-server/internal/secretkey"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -23,6 +25,20 @@ var version = "dev"
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if len(os.Args) > 1 {
+		if os.Args[1] != "reset-password" || len(os.Args) > 2 {
+			fmt.Fprintln(os.Stderr, "usage: alfred-server [reset-password]")
+			stop()
+			os.Exit(2)
+		}
+		if err := resetPassword(ctx, os.Getenv, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "reset-password:", err)
+			stop()
+			os.Exit(1)
+		}
+		return
+	}
 
 	if err := run(ctx); err != nil {
 		slog.Error("alfred-server failed", "err", err)
@@ -41,6 +57,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = database.Close() }()
+	// Created on first start so it exists before any secret is stored; providers (T5) will use it.
+	if _, err := secretkey.Load(dir); err != nil {
+		return err
+	}
 
 	addr := httpAddr(os.Getenv)
 	ln, err := net.Listen("tcp", addr)
@@ -48,7 +68,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, version)
+	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database)))
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".
@@ -67,10 +87,10 @@ func httpAddr(getenv func(string) string) string {
 	return ":8080"
 }
 
-// serve answers HTTP requests on ln until ctx ends, then shuts down gracefully.
-func serve(ctx context.Context, ln net.Listener, version string) error {
+// serve answers HTTP requests on ln with h until ctx ends, then shuts down gracefully.
+func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 	srv := &http.Server{
-		Handler: httpapi.NewHandler(version),
+		Handler: h,
 		// No Read/WriteTimeout: they would cut streaming responses and the voice WebSocket.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,

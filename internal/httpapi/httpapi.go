@@ -3,19 +3,41 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+
+	"github.com/platteXDlol/alfred-server/internal/auth"
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
 const ProtocolVersion = "0.1.0"
 
+// maxBodyBytes caps request bodies; it also keeps huge passwords from tying up argon2.
+const maxBodyBytes = 64 << 10
+
+type server struct {
+	auth    *auth.Service
+	limiter *auth.Limiter
+}
+
 // NewHandler returns the router for all /api/v1 endpoints.
-func NewHandler(version string) http.Handler {
+// Routes registered with private need a session (contract default); public ones do not.
+func NewHandler(version string, authService *auth.Service) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter()}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
+	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
+	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
+
+	public("GET /api/v1/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, health{Status: "ok", Version: version, ProtocolVersion: ProtocolVersion})
 	})
+	public("GET /api/v1/setup", a.getSetup)
+	public("POST /api/v1/setup", a.postSetup)
+	public("POST /api/v1/auth/login", a.login)
+	private("POST /api/v1/auth/logout", a.logout)
+	private("GET /api/v1/auth/me", a.me)
+	private("POST /api/v1/auth/password", a.changePassword)
 	return mux
 }
 
@@ -25,6 +47,13 @@ type health struct {
 	ProtocolVersion string `json:"protocolVersion"`
 }
 
+// apiError is the contract's Error schema.
+type apiError struct {
+	Code    string            `json:"code"`
+	Message string            `json:"message"`
+	Fields  map[string]string `json:"fields,omitempty"`
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -32,4 +61,32 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 		// Headers are already sent; all we can do is log.
 		slog.Error("write JSON response", "err", err)
 	}
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, apiError{Code: code, Message: message})
+}
+
+func writeFieldErrors(w http.ResponseWriter, fields map[string]string) {
+	writeJSON(w, http.StatusBadRequest, apiError{Code: "invalid_input", Message: "Some fields are invalid.", Fields: fields})
+}
+
+// writeInternal logs err and answers 500 without details.
+func writeInternal(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	writeError(w, http.StatusInternalServerError, "internal", "Something went wrong on the server.")
+}
+
+// decodeJSON reads the JSON body into v; on failure it answers 400 and returns false.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(v)
+	if err == nil {
+		return true
+	}
+	if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig {
+		writeError(w, http.StatusBadRequest, "invalid_input", "Request body is too large.")
+		return false
+	}
+	writeError(w, http.StatusBadRequest, "invalid_input", "Request body must be a JSON object as described in the API.")
+	return false
 }

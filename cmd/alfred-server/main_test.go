@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/platteXDlol/alfred-server/internal/httpapi"
 )
 
 func TestHTTPAddr(t *testing.T) {
@@ -41,7 +43,7 @@ func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, "test") }()
+	go func() { done <- serve(ctx, ln, httpapi.NewHandler("test", nil)) }()
 
 	res, err := http.Get("http://" + ln.Addr().String() + "/api/v1/health")
 	if err != nil {
