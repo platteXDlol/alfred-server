@@ -206,3 +206,33 @@ func TestResetPassword(t *testing.T) {
 		t.Errorf("new password: %v", err)
 	}
 }
+
+func TestConcurrentSetupCreatesOneOwner(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := s.Setup(ctx, "bruce", pw)
+			errs <- err
+		}()
+	}
+	var ok, done int
+	for range 2 {
+		switch err := <-errs; {
+		case err == nil:
+			ok++
+		case errors.Is(err, ErrSetupDone):
+			done++
+		default:
+			t.Fatal(err)
+		}
+	}
+	var sessions int
+	if err := s.db.QueryRow("SELECT count(*) FROM session").Scan(&sessions); err != nil {
+		t.Fatal(err)
+	}
+	if ok != 1 || done != 1 || sessions != 1 {
+		t.Fatalf("ok=%d setupDone=%d sessions=%d; want 1 1 1", ok, done, sessions)
+	}
+}

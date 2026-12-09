@@ -42,6 +42,11 @@ func create(file string) ([]byte, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("write %s: %w", file, err)
 	}
+	// Sync before use: a key lost in a crash would make stored secrets unreadable.
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("write %s: %w", file, err)
+	}
 	if err := f.Close(); err != nil {
 		return nil, fmt.Errorf("write %s: %w", file, err)
 	}

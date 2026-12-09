@@ -3,6 +3,7 @@ package auth
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHashAndVerifyPassword(t *testing.T) {
@@ -37,5 +38,31 @@ func TestVerifyPasswordRejectsMalformedHash(t *testing.T) {
 		if verifyPassword("anything", encoded) {
 			t.Errorf("verifyPassword accepted %q", encoded)
 		}
+	}
+}
+
+// Each argon2 run takes 64 MiB, so parallel runs are capped to bound memory.
+func TestArgonRunsAreCapped(t *testing.T) {
+	for range cap(argonSlots) {
+		argonSlots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		_, _ = hashPassword(pw)
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("hashPassword ran although all slots were taken")
+	case <-time.After(200 * time.Millisecond):
+	}
+	<-argonSlots // free one slot
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("hashPassword did not run after a slot was freed")
+	}
+	for range cap(argonSlots) - 1 {
+		<-argonSlots
 	}
 }

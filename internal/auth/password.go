@@ -22,6 +22,15 @@ const (
 
 var b64 = base64.RawStdEncoding
 
+// argonSlots caps parallel argon2 runs, so a burst of logins uses at most 4 × 64 MiB.
+var argonSlots = make(chan struct{}, 4)
+
+func argonKey(password string, salt []byte, time, memory uint32, threads uint8) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey([]byte(password), salt, time, memory, threads, argonKeyLen)
+}
+
 // hashPassword returns the password's argon2id hash in the standard PHC format:
 // $argon2id$v=19$m=65536,t=1,p=4$<salt>$<hash>.
 func hashPassword(password string) (string, error) {
@@ -29,7 +38,7 @@ func hashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := argonKey(password, salt, argonTime, argonMemory, argonThreads)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, argonMemory, argonTime, argonThreads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
@@ -54,6 +63,6 @@ func verifyPassword(password, encoded string) bool {
 	if err != nil || len(want) != argonKeyLen {
 		return false
 	}
-	got := argon2.IDKey([]byte(password), salt, time, memory, threads, argonKeyLen)
+	got := argonKey(password, salt, time, memory, threads)
 	return subtle.ConstantTimeCompare(got, want) == 1
 }

@@ -54,6 +54,14 @@ func (s *Service) SetupRequired(ctx context.Context) (bool, error) {
 // Setup creates the owner account and returns a new session token.
 // It returns ErrSetupDone if the account already exists.
 func (s *Service) Setup(ctx context.Context, username, password string) (string, error) {
+	// Cheap check first, so requests after setup cost no argon2 run.
+	required, err := s.SetupRequired(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !required {
+		return "", ErrSetupDone
+	}
 	hash, err := hashPassword(password)
 	if err != nil {
 		return "", err
@@ -64,8 +72,12 @@ func (s *Service) Setup(ctx context.Context, username, password string) (string,
 	if err != nil {
 		return "", fmt.Errorf("create owner: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return "", errors.Join(ErrSetupDone, err)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return "", err
+	}
+	if n == 0 { // a parallel setup won the race
+		return "", ErrSetupDone
 	}
 	return s.newSession(ctx)
 }

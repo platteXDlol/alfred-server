@@ -256,3 +256,40 @@ func TestSessionRefreshRenewsCookie(t *testing.T) {
 		t.Fatalf("renewed cookie Max-Age = %d", cookie.MaxAge)
 	}
 }
+
+func TestSecureCookieOverTLS(t *testing.T) {
+	d, err := db.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d)))
+	defer srv.Close()
+
+	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",
+		strings.NewReader(`{"username":"bruce","password":"`+testPassword+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	if !cookieFrom(t, response{header: res.Header}).Secure {
+		t.Fatal("cookie must be Secure over TLS")
+	}
+}
+
+func TestExpiredSessionIsRejected(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.client()
+	a.setup(c)
+	if _, err := a.db.Exec("UPDATE session SET expires_at = '2000-01-01T00:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	r := a.do(c, "GET", "/auth/me", "")
+	expect(t, r, http.StatusUnauthorized, "unauthorized")
+	if len(r.header.Values("Set-Cookie")) != 0 {
+		t.Fatal("expired session must not get a renewed cookie")
+	}
+}
