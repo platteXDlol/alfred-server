@@ -21,6 +21,8 @@ jobs:
           version: v2.15.0
           install-only: true
       - run: make check
+      - name: api/openapi.yaml matches the alfred-protocol tag it claims
+        run: make contract-check
 
   image:
     runs-on: ubuntu-latest

@@ -31,7 +31,12 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 ## Rules specific to this repo
 
 - **The contract leads.** Implement exactly what `alfred-protocol` says. If the contract is wrong or missing something, stop and propose a PR to `alfred-protocol` first – never invent endpoints or fields here.
-- Every HTTP response in tests is validated against `openapi.yaml` (from ticket T2 on).
+- Every HTTP response in tests is validated against the pinned contract: start handlers with
+  `contracttest.NewServer(t, handler)`. It fails the test on an endpoint or status not in the contract,
+  a schema mismatch, or any field the contract does not list. Only tests of requests outside the
+  contract (unknown path or method) and server lifecycle tests use plain `httptest`.
+- The contract is pinned in `api/openapi.yaml` (never edit by hand). Update: `make contract VERSION=x.y.z`,
+  then set `httpapi.ProtocolVersion` to the same version (a test enforces it).
 - Keep packages small and focused; no "god files". A voice turn is composed of small stages.
 - Provider calls are always behind interfaces so tests use fakes; tests never need a GPU, network or real API keys.
 - Voice replies must never hang on a failing provider: every external call has a timeout.
@@ -46,6 +51,7 @@ make check   # vet + lint + test + build – run before every commit; CI runs th
 make test    # go test -race ./...
 make lint    # golangci-lint run (config: .golangci.yml)
 make build   # static binary in bin/alfred-server (VERSION=x.y.z sets the version)
+make contract-check   # api/openapi.yaml equals its alfred-protocol tag (needs network; CI runs it)
 docker build -t alfred-server .          # image (distroless, non-root)
 ```
 

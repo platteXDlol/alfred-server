@@ -1,0 +1,887 @@
+openapi: 3.1.0
+info:
+  title: Alfred HTTP API
+  version: 0.1.0
+  summary: Contract between alfred-server and alfred-web (and other HTTP clients).
+  description: |
+    Milestone M1a. Every endpoint lives under `/api/v1`.
+    The dashboard authenticates with an HttpOnly session cookie set by login or setup.
+    Secrets (provider keys, Home Assistant token) are write-only: the API never returns them.
+    Device audio does not use this API; see PROTOCOL.md.
+  license:
+    name: MPL-2.0
+    identifier: MPL-2.0
+servers:
+  - url: /api/v1
+security:
+  - session: []
+
+tags:
+  - name: system
+    description: Health and version
+  - name: setup
+    description: First-time setup wizard
+  - name: auth
+    description: Login and sessions of the owner account
+  - name: providers
+    description: Connections to model providers (OpenAI-/Anthropic-compatible)
+  - name: rooms
+    description: Rooms of the home
+  - name: devices
+    description: Paired devices (browser, desktop, phone, hologram, satellite)
+  - name: settings
+    description: Assistant, model, Home Assistant and search settings
+  - name: memory
+    description: Memory files and conversation history
+  - name: turns
+    description: Voice turns and their timings
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: Liveness and version
+      security: []
+      responses:
+        "200":
+          description: Server is up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+              example: { status: ok, version: 0.1.0, protocolVersion: 0.1.0 }
+
+  /setup:
+    get:
+      operationId: getSetupStatus
+      tags: [setup]
+      summary: Whether first-time setup is still needed
+      security: []
+      responses:
+        "200":
+          description: Setup status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [setupRequired]
+                properties:
+                  setupRequired: { type: boolean }
+              example: { setupRequired: false }
+    post:
+      operationId: completeSetup
+      tags: [setup]
+      summary: Create the single owner account (only while setup is required)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Account created and logged in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              example: { username: bruce }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: Setup already done
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: setup_done, message: Setup is already done. Log in instead. }
+
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: Logged in
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              example: { username: bruce }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429":
+          description: Too many failed attempts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: too_many_attempts, message: Too many failed logins. Try again in 5 minutes. }
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Log out (ends this session)
+      responses:
+        "204": { description: Logged out }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Current account
+      responses:
+        "200":
+          description: Logged-in account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+              example: { username: bruce }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/password:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      summary: Change password (requires the current one; ends all other sessions)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string, minLength: 10 }
+      responses:
+        "204": { description: Password changed }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /providers:
+    get:
+      operationId: listProviders
+      tags: [providers]
+      summary: List provider connections
+      responses:
+        "200":
+          description: Providers
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Provider" }
+              example:
+                - { id: prov_ollama, name: Ollama (local), kind: openai-compatible, baseUrl: "http://ollama:11434/v1", hasApiKey: false }
+                - { id: prov_speaches, name: Speaches (local voice), kind: openai-compatible, baseUrl: "http://speaches:8000/v1", hasApiKey: false }
+                - { id: prov_anthropic, name: Anthropic, kind: anthropic-compatible, baseUrl: "https://api.anthropic.com", hasApiKey: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createProvider
+      tags: [providers]
+      summary: Add a provider connection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProviderInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+              example: { id: prov_anthropic, name: Anthropic, kind: anthropic-compatible, baseUrl: "https://api.anthropic.com", hasApiKey: true }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /providers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateProvider
+      tags: [providers]
+      summary: Update a provider (omit apiKey to keep the stored key)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProviderPatch" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+              example: { id: prov_ollama, name: Ollama (GPU box), kind: openai-compatible, baseUrl: "http://192.168.1.20:11434/v1", hasApiKey: false }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteProvider
+      tags: [providers]
+      summary: Remove a provider
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Provider is still used in settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: provider_in_use, message: "Ollama (local) is still used for the fast model. Pick another model first." }
+
+  /providers/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: testProvider
+      tags: [providers]
+      summary: Test the connection and discover models and voices
+      responses:
+        "200":
+          description: Test result (ok=false is still a 200; the message explains why)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderTestResult" }
+              example: { ok: true, message: "Connected. 3 models found.", models: ["llama3.2:3b", "qwen2.5:14b", "nomic-embed-text"], voices: [] }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /rooms:
+    get:
+      operationId: listRooms
+      tags: [rooms]
+      summary: List rooms
+      responses:
+        "200":
+          description: Rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Room" }
+              example:
+                - { id: room_living, name: Living room }
+                - { id: room_kitchen, name: Kitchen }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createRoom
+      tags: [rooms]
+      summary: Create a room
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoomInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+              example: { id: room_office, name: Office }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /rooms/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateRoom
+      tags: [rooms]
+      summary: Rename a room
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoomInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+              example: { id: room_living, name: Lounge }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteRoom
+      tags: [rooms]
+      summary: Delete a room (its devices become room-less)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      summary: List paired devices
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Device" }
+              example:
+                - { id: dev_desktop, name: Desk PC, type: desktop, roomId: room_living, online: true, lastSeenAt: "2026-12-08T19:42:10Z" }
+                - { id: dev_kitchen, name: Kitchen satellite, type: satellite, roomId: room_kitchen, online: false, lastSeenAt: "2026-12-07T22:15:03Z" }
+                - { id: dev_phone, name: Bruce's phone, type: phone, roomId: null, online: false, lastSeenAt: null }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /devices/pairing-codes:
+    post:
+      operationId: createPairingCode
+      tags: [devices]
+      summary: Create a short-lived pairing code to enter on a new device
+      responses:
+        "201":
+          description: Pairing code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingCode" }
+              example: { code: "482913", expiresAt: "2026-12-08T19:52:00Z" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /devices/pair:
+    post:
+      operationId: pairDevice
+      tags: [devices]
+      summary: Device exchanges a pairing code for its own token (called by the device, not the dashboard)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, name, type]
+              properties:
+                code: { type: string }
+                name: { type: string, minLength: 1, maxLength: 80 }
+                type: { $ref: "#/components/schemas/DeviceType" }
+      responses:
+        "201":
+          description: Paired. The token is shown only once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device, token]
+                properties:
+                  device: { $ref: "#/components/schemas/Device" }
+                  token: { type: string }
+              example:
+                device: { id: dev_kitchen, name: Kitchen satellite, type: satellite, roomId: null, online: false, lastSeenAt: null }
+                token: dev_7Qk2mX9vR4tLwN8pZs3c
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Code unknown, used or expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: invalid_pairing_code, message: "The pairing code is unknown, used or expired. Create a new one in the dashboard." }
+
+  /devices/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateDevice
+      tags: [devices]
+      summary: Rename a device or move it to a room
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                roomId: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+              example: { id: dev_kitchen, name: Kitchen satellite, type: satellite, roomId: room_kitchen, online: true, lastSeenAt: "2026-12-08T19:45:31Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: revokeDevice
+      tags: [devices]
+      summary: Revoke a device (its token stops working immediately)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Assistant settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+              example:
+                assistantName: Alfred
+                formOfAddress: Master
+                models:
+                  speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
+                  textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
+                  fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
+                  fullModel: { providerId: prov_anthropic, model: claude-sonnet-4-5 }
+                homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
+                search: { kind: searxng, url: "http://searxng:8080", hasApiKey: false }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Change settings (only the fields sent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsPatch" }
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+              example:
+                assistantName: Alfred
+                formOfAddress: Sir
+                models:
+                  speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
+                  textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
+                  fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
+                  fullModel: null
+                homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
+                search: { kind: null, url: null, hasApiKey: false }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /settings/home-assistant/test:
+    post:
+      operationId: testHomeAssistant
+      tags: [settings]
+      summary: Test the saved Home Assistant connection
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+              example: { ok: true, message: "Connected to Home Assistant 2026.12.1. 42 entities exposed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /settings/search/test:
+    post:
+      operationId: testSearch
+      tags: [settings]
+      summary: Test the saved web search provider with a sample query
+      responses:
+        "200":
+          description: Test result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+              example: { ok: false, message: "SearXNG answered 403: JSON output is disabled. Add 'json' to its search formats." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /memory/{file}:
+    parameters:
+      - name: file
+        in: path
+        required: true
+        schema: { type: string, enum: [user, memory] }
+        description: "`user` = USER.md (who the person is), `memory` = MEMORY.md (facts, notes)"
+    get:
+      operationId: getMemoryFile
+      tags: [memory]
+      summary: Read a memory file of the (single, v1) person
+      responses:
+        "200":
+          description: File content
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryFile" }
+              example:
+                file: user
+                content: "# Bruce\n\n- Prefers to be called Master.\n- Wakes up at 6:30 on weekdays.\n- Drinks his coffee black.\n"
+                sizeBytes: 99
+                limitBytes: 16384
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      operationId: putMemoryFile
+      tags: [memory]
+      summary: Replace a memory file
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: { type: string }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemoryFile" }
+              example:
+                file: memory
+                content: "# Memory\n\n- 2026-12-06: Car is due for service in January.\n- Alfred reminds Bruce to water the plants on Sundays.\n"
+                sizeBytes: 114
+                limitBytes: 16384
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413":
+          description: Content exceeds the size limit; nothing was changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: too_large, message: "MEMORY.md would be 17020 bytes; the limit is 16384. Nothing was saved." }
+
+  /memory/export:
+    get:
+      operationId: exportMemory
+      tags: [memory]
+      summary: Export memory files and conversation history
+      responses:
+        "200":
+          description: Export archive
+          content:
+            application/zip:
+              schema: { type: string, contentMediaType: application/zip }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /sessions:
+    delete:
+      operationId: deleteSessions
+      tags: [memory]
+      summary: Delete all stored conversations (memory files stay)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /turns:
+    get:
+      operationId: listTurns
+      tags: [turns]
+      summary: Recent voice turns with timings, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Turns
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Turn" }
+              example:
+                - id: turn_0042
+                  deviceId: dev_desktop
+                  startedAt: "2026-12-08T19:40:12Z"
+                  path: full-model
+                  transcript: How long do I boil an egg for a soft yolk?
+                  timingsMs: { speechToText: 230, firstToken: 610, firstAudio: 940, total: 4120 }
+                - id: turn_0041
+                  deviceId: dev_kitchen
+                  startedAt: "2026-12-08T18:05:47Z"
+                  path: home-assistant-intent
+                  transcript: Turn on the kitchen lights
+                  timingsMs: { speechToText: 210, total: 480 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /voice:
+    get:
+      operationId: openVoiceSocket
+      tags: [turns]
+      summary: WebSocket for browser push-to-talk (Wyoming over WebSocket)
+      description: |
+        WebSocket upgrade request (`Connection: Upgrade`, `Upgrade: websocket`). After the upgrade the
+        connection speaks the device protocol; framing and events are in PROTOCOL.md section 1.1.
+        The server only accepts an `Origin` equal to its own host.
+      responses:
+        "101": { description: Switched to WebSocket; continue with PROTOCOL.md section 1.1 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: "`Origin` header missing or not the server's own host"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: forbidden_origin, message: "Origin https://evil.example is not allowed." }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: alfred_session
+
+  headers:
+    SessionCookie:
+      description: HttpOnly, SameSite=Strict session cookie `alfred_session`
+      schema: { type: string }
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: invalid_input, message: Some fields are invalid., fields: { password: Must be at least 10 characters. } }
+    Unauthorized:
+      description: Not logged in or wrong credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: unauthorized, message: Not logged in. }
+    NotFound:
+      description: No such resource
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: not_found, message: No such resource. }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable code, e.g. `invalid_input`, `unauthorized`, `not_found`
+        message:
+          type: string
+          description: Human-readable explanation
+        fields:
+          type: object
+          additionalProperties: { type: string }
+          description: Per-field validation messages
+
+    Health:
+      type: object
+      required: [status, version, protocolVersion]
+      properties:
+        status: { type: string, enum: [ok] }
+        version: { type: string, description: Server version }
+        protocolVersion: { type: string, description: Version of alfred-protocol the server implements }
+
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 64 }
+        password: { type: string, minLength: 10 }
+
+    Me:
+      type: object
+      required: [username]
+      properties:
+        username: { type: string }
+
+    ProviderKind:
+      type: string
+      enum: [openai-compatible, anthropic-compatible]
+
+    Provider:
+      type: object
+      required: [id, name, kind, baseUrl, hasApiKey]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/ProviderKind" }
+        baseUrl: { type: string, format: uri }
+        hasApiKey: { type: boolean, description: True if a key is stored; the key itself is never returned }
+
+    ProviderInput:
+      type: object
+      required: [name, kind, baseUrl]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        kind: { $ref: "#/components/schemas/ProviderKind" }
+        baseUrl: { type: string, format: uri }
+        apiKey: { type: string, writeOnly: true }
+
+    ProviderPatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        baseUrl: { type: string, format: uri }
+        apiKey: { type: [string, "null"], writeOnly: true, description: "null removes the stored key" }
+
+    ProviderTestResult:
+      type: object
+      required: [ok, message, models, voices]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+        models: { type: array, items: { type: string } }
+        voices: { type: array, items: { type: string } }
+
+    ModelRef:
+      type: object
+      required: [providerId, model]
+      properties:
+        providerId: { type: string }
+        model: { type: string }
+        voice: { type: string, description: Only for text-to-speech }
+
+    Room:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    RoomInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+
+    DeviceType:
+      type: string
+      enum: [browser, desktop, phone, hologram, satellite]
+
+    Device:
+      type: object
+      required: [id, name, type, roomId, online, lastSeenAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/DeviceType" }
+        roomId: { type: [string, "null"] }
+        online: { type: boolean }
+        lastSeenAt: { type: [string, "null"], format: date-time }
+
+    PairingCode:
+      type: object
+      required: [code, expiresAt]
+      properties:
+        code: { type: string, description: Short code the user types on the device }
+        expiresAt: { type: string, format: date-time }
+
+    Settings:
+      type: object
+      required: [assistantName, formOfAddress, models, homeAssistant, search]
+      properties:
+        assistantName: { type: string, examples: [Alfred] }
+        formOfAddress: { type: string, examples: [Master] }
+        models: { $ref: "#/components/schemas/ModelSettings" }
+        homeAssistant:
+          type: object
+          required: [url, hasToken]
+          properties:
+            url: { type: [string, "null"], format: uri }
+            hasToken: { type: boolean }
+        search:
+          type: object
+          required: [kind, url, hasApiKey]
+          properties:
+            kind:
+              type: [string, "null"]
+              enum: [searxng, brave, tavily, null]
+            url: { type: [string, "null"], format: uri }
+            hasApiKey: { type: boolean }
+
+    ModelSettings:
+      type: object
+      properties:
+        speechToText: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
+        textToSpeech: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
+        fastModel: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }], description: Small LLM for short commands }
+        fullModel: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }], description: LLM for questions and conversation }
+
+    SettingsPatch:
+      type: object
+      minProperties: 1
+      properties:
+        assistantName: { type: string, minLength: 1, maxLength: 40 }
+        formOfAddress: { type: string, maxLength: 40 }
+        models: { $ref: "#/components/schemas/ModelSettings" }
+        homeAssistant:
+          type: object
+          properties:
+            url: { type: [string, "null"], format: uri }
+            token: { type: [string, "null"], writeOnly: true }
+        search:
+          type: object
+          properties:
+            kind:
+              type: [string, "null"]
+              enum: [searxng, brave, tavily, null]
+            url: { type: [string, "null"], format: uri }
+            apiKey: { type: [string, "null"], writeOnly: true }
+
+    TestResult:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+
+    MemoryFile:
+      type: object
+      required: [file, content, sizeBytes, limitBytes]
+      properties:
+        file: { type: string, enum: [user, memory] }
+        content: { type: string }
+        sizeBytes: { type: integer, minimum: 0 }
+        limitBytes: { type: integer, minimum: 1 }
+
+    Turn:
+      type: object
+      required: [id, deviceId, startedAt, path, transcript, timingsMs]
+      properties:
+        id: { type: string }
+        deviceId: { type: string }
+        startedAt: { type: string, format: date-time }
+        path:
+          type: string
+          enum: [home-assistant-intent, fast-model, full-model]
+          description: Which route answered the turn
+        transcript: { type: string }
+        timingsMs:
+          type: object
+          description: Milliseconds from end of speech; missing stages are omitted
+          properties:
+            speechToText: { type: integer, minimum: 0 }
+            firstToken: { type: integer, minimum: 0 }
+            firstAudio: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
