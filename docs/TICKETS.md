@@ -20,6 +20,8 @@ Deps: none.
 **T2 Contract tests** – `test/contract`
 Pin `alfred-protocol` at a version; a test helper validates every HTTP response in tests
 against `openapi.yaml`. Q: how to pin (git submodule vs. copied file + version check) and which validator library.
+Decided: copied `api/openapi.yaml` + `make contract`/`contract-check`, kin-openapi, unknown fields fail
+in tests only (contract stays tolerant).
 - Given a handler returning a field not in the contract, then the test fails.
 Deps: T1, protocol P1.
 
