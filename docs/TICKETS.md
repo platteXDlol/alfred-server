@@ -38,6 +38,8 @@ Deps: T1.
 `/setup`, `/auth/*` per contract: owner account, password hashing, HttpOnly session cookie,
 password change ends other sessions, login rate limit, reset command (`alfred-server reset-password`),
 encryption key generated once in the data dir. Template: slowcore `src/auth/`, `test/auth.test.ts`.
+Decided: argon2id (64 MiB, t=1, p=4), DB sessions 30 days sliding, wrong current password → 400 field error,
+reset CLI with hidden prompt (`x/term`); login limit 10 failures / 15 min per IP.
 - Given setup is done, then `POST /setup` returns 409 and wrong credentials return 401.
 Deps: T2, T3.
 
