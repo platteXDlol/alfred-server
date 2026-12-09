@@ -15,6 +15,18 @@ docker compose up --build        # http://localhost:8080/api/v1/health
 
 Development: Go 1.27 and golangci-lint v2, then `make check`.
 
+## Release (manual)
+
+Images go to the owner's Zot registry in the LAN (`192.168.1.30:5000`, plain HTTP).
+One-time setup on the release machine: add `"insecure-registries": ["192.168.1.30:5000"]`
+to `/etc/docker/daemon.json`, restart Docker, then `docker login 192.168.1.30:5000`.
+
+```sh
+git checkout main && git pull
+git tag -a v0.1.0 -m "alfred-server v0.1.0" && git push origin v0.1.0
+make release VERSION=0.1.0   # pushes alfred/alfred-server:0.1.0 and :latest
+```
+
 ## Related repos
 - [alfred-protocol](https://github.com/platteXDlol/alfred-protocol) – the contract (HTTP API + device protocol)
 - [alfred-web](https://github.com/platteXDlol/alfred-web) – the dashboard

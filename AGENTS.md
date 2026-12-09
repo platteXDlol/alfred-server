@@ -49,4 +49,8 @@ make build   # static binary in bin/alfred-server (VERSION=x.y.z sets the versio
 docker build -t alfred-server .          # image (distroless, non-root)
 ```
 
+Release (manual, from a machine in the LAN, owner only): tag `vX.Y.Z` on `main`, then
+`make release VERSION=X.Y.Z` builds the image and pushes `X.Y.Z` and `latest` to
+`192.168.1.30:5000/alfred/alfred-server` (Zot). Needs `docker login 192.168.1.30:5000` first.
+
 Configuration (env): `ALFRED_HTTP_ADDR` – HTTP listen address, default `:8080`.
