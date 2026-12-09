@@ -3,8 +3,8 @@
 # Build stage: compile a static binary (no CGO, so it runs on distroless/static).
 FROM golang:1.27.5 AS build
 WORKDIR /src
-COPY go.mod ./
-# go.sum joins this COPY once there are dependencies; this layer caches downloads.
+COPY go.mod go.sum ./
+# Own layer, so dependency downloads stay cached while only code changes.
 RUN go mod download
 COPY . .
 ARG VERSION=dev
