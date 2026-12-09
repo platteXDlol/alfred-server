@@ -16,6 +16,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
+	"github.com/platteXDlol/alfred-server/internal/secretkey"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -42,6 +43,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = database.Close() }()
+	// Created on first start so it exists before any secret is stored; providers (T5) will use it.
+	if _, err := secretkey.Load(dir); err != nil {
+		return err
+	}
 
 	addr := httpAddr(os.Getenv)
 	ln, err := net.Listen("tcp", addr)
