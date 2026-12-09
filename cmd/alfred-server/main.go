@@ -26,6 +26,20 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if len(os.Args) > 1 {
+		if os.Args[1] != "reset-password" || len(os.Args) > 2 {
+			fmt.Fprintln(os.Stderr, "usage: alfred-server [reset-password]")
+			stop()
+			os.Exit(2)
+		}
+		if err := resetPassword(ctx, os.Getenv, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "reset-password:", err)
+			stop()
+			os.Exit(1)
+		}
+		return
+	}
+
 	if err := run(ctx); err != nil {
 		slog.Error("alfred-server failed", "err", err)
 		stop()

@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/getkin/kin-openapi v0.154.0
 	golang.org/x/crypto v0.61.0
+	golang.org/x/term v0.49.0
 	modernc.org/sqlite v1.64.0
 )
 
