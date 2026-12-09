@@ -17,9 +17,9 @@ Development: Go 1.27 and golangci-lint v2, then `make check`.
 
 ## Release (manual)
 
-Images go to the owner's Zot registry in the LAN (`192.168.1.30:5000`, plain HTTP).
-One-time setup on the release machine: add `"insecure-registries": ["192.168.1.30:5000"]`
-to `/etc/docker/daemon.json`, restart Docker, then `docker login 192.168.1.30:5000`.
+Images go to the owner's Zot registry in the LAN (`zot.homelab`, HTTPS with the homelab CA).
+One-time setup on the release machine: put the homelab root CA at
+`/etc/docker/certs.d/zot.homelab/ca.crt` (no Docker restart needed), then `docker login zot.homelab`.
 
 ```sh
 git checkout main && git pull

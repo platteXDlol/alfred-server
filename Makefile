@@ -2,7 +2,7 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 # Image target for `make release` (Zot in the LAN).
-IMAGE ?= 192.168.1.30:5000/alfred/alfred-server
+IMAGE ?= zot.homelab/alfred/alfred-server
 
 .PHONY: check build test vet lint release
 
