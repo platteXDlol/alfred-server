@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
+	"github.com/platteXDlol/alfred-server/internal/provider"
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
@@ -17,14 +18,15 @@ const ProtocolVersion = "0.1.0"
 const maxBodyBytes = 64 << 10
 
 type server struct {
-	auth    *auth.Service
-	limiter *auth.Limiter
+	auth      *auth.Service
+	limiter   *auth.Limiter
+	providers *provider.Store
 }
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter()}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -38,6 +40,11 @@ func NewHandler(version string, authService *auth.Service) http.Handler {
 	private("POST /api/v1/auth/logout", a.logout)
 	private("GET /api/v1/auth/me", a.me)
 	private("POST /api/v1/auth/password", a.changePassword)
+	private("GET /api/v1/providers", a.listProviders)
+	private("POST /api/v1/providers", a.createProvider)
+	private("PATCH /api/v1/providers/{id}", a.updateProvider)
+	private("DELETE /api/v1/providers/{id}", a.deleteProvider)
+	private("POST /api/v1/providers/{id}/test", a.testProvider)
 	return mux
 }
 
@@ -65,6 +72,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, apiError{Code: code, Message: message})
+}
+
+func writeNotFound(w http.ResponseWriter) {
+	writeError(w, http.StatusNotFound, "not_found", "No such resource.")
 }
 
 func writeFieldErrors(w http.ResponseWriter, fields map[string]string) {

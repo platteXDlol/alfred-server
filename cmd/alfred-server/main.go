@@ -16,6 +16,8 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
+	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/secretbox"
 	"github.com/platteXDlol/alfred-server/internal/secretkey"
 )
 
@@ -57,8 +59,12 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = database.Close() }()
-	// Created on first start so it exists before any secret is stored; providers (T5) will use it.
-	if _, err := secretkey.Load(dir); err != nil {
+	key, err := secretkey.Load(dir)
+	if err != nil {
+		return err
+	}
+	box, err := secretbox.New(key)
+	if err != nil {
 		return err
 	}
 
@@ -68,7 +74,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database)))
+	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box)))
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".

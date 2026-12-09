@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,6 +16,8 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/contracttest"
 	"github.com/platteXDlol/alfred-server/internal/db"
+	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/secretbox"
 )
 
 const testPassword = "correct horse battery"
@@ -33,7 +36,12 @@ func newTestAPI(t *testing.T) *testAPI {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	return &testAPI{t: t, srv: contracttest.NewServer(t, NewHandler("test", auth.New(d))), db: d}
+	box, err := secretbox.New(bytes.Repeat([]byte{1}, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandler("test", auth.New(d), provider.NewStore(d, box))
+	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d}
 }
 
 // client returns an HTTP client with its own cookie jar (one browser).
@@ -50,7 +58,8 @@ func (a *testAPI) client() *http.Client {
 type response struct {
 	status int
 	header http.Header
-	body   map[string]any
+	body   map[string]any // JSON object answers
+	list   []any          // JSON array answers
 }
 
 func (a *testAPI) do(c *http.Client, method, path, body string, header ...string) response {
@@ -76,7 +85,11 @@ func (a *testAPI) do(c *http.Client, method, path, body string, header ...string
 	}
 	r := response{status: res.StatusCode, header: res.Header}
 	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &r.body); err != nil {
+		target := any(&r.body)
+		if raw[0] == '[' {
+			target = &r.list
+		}
+		if err := json.Unmarshal(raw, target); err != nil {
 			a.t.Fatalf("%s %s: body %q is not JSON: %v", method, path, raw, err)
 		}
 	}
@@ -263,7 +276,7 @@ func TestSecureCookieOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d)))
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil))
 	defer srv.Close()
 
 	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",
