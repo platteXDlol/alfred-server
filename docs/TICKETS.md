@@ -46,6 +46,8 @@ Deps: T2, T3.
 **T5 Providers** – `feat/providers`
 `/providers*` per contract: OpenAI-/Anthropic-compatible, keys encrypted at rest, test + model/voice discovery.
 Template: slowcore `src/providers/`.
+Decided: base URL with or without `/v1`, LAN/localhost allowed, test timeout 10 s, voices via
+`GET /v1/audio/voices` (+ `?model=` per model, audio.cpp style), no fixed OpenAI voice list.
 - Given URL + key, when I test, then models are listed; no response ever contains the key.
 Deps: T4.
 
