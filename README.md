@@ -13,6 +13,8 @@ Status: **M1a in progress** – skeleton only (`GET /api/v1/health`). See [docs/
 docker compose up --build        # http://localhost:8080/api/v1/health
 ```
 
+Data (SQLite database) lives in the `alfred-data` volume at `/data`; back up that volume.
+
 Development: Go 1.27 and golangci-lint v2, then `make check`.
 
 ## Release (manual)

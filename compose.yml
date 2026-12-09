@@ -5,4 +5,9 @@ services:
     image: alfred-server:dev
     ports:
       - "8080:8080"
+    volumes:
+      - alfred-data:/data
     restart: unless-stopped
+
+volumes:
+  alfred-data:

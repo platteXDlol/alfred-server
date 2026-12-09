@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
 )
 
@@ -22,18 +24,39 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if err := run(ctx); err != nil {
+		slog.Error("alfred-server failed", "err", err)
+		stop()
+		os.Exit(1) // skips defers, so stop() is called explicitly above
+	}
+	slog.Info("alfred-server stopped")
+}
+
+// run opens the database and serves HTTP until ctx ends.
+// It returns instead of exiting, so deferred cleanup (closing the database) always runs.
+func run(ctx context.Context) error {
+	dir := dataDir(os.Getenv)
+	database, err := db.Open(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = database.Close() }()
+
 	addr := httpAddr(os.Getenv)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		slog.Error("listen", "addr", addr, "err", err)
-		os.Exit(1)
+		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String())
-	if err := serve(ctx, ln, version); err != nil {
-		slog.Error("server stopped", "err", err)
-		os.Exit(1)
+	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
+	return serve(ctx, ln, version)
+}
+
+// dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".
+func dataDir(getenv func(string) string) string {
+	if dir := getenv("ALFRED_DATA_DIR"); dir != "" {
+		return dir
 	}
-	slog.Info("alfred-server stopped")
+	return "data"
 }
 
 // httpAddr returns the HTTP listen address from ALFRED_HTTP_ADDR, default ":8080".

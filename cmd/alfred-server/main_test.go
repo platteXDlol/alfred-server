@@ -21,6 +21,19 @@ func TestHTTPAddr(t *testing.T) {
 	}
 }
 
+func TestDataDir(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+
+	if got := dataDir(getenv); got != "data" {
+		t.Errorf("default = %q, want data", got)
+	}
+	env["ALFRED_DATA_DIR"] = "/data"
+	if got := dataDir(getenv); got != "/data" {
+		t.Errorf("override = %q, want /data", got)
+	}
+}
+
 func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

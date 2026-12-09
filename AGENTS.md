@@ -37,6 +37,9 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
   contract (unknown path or method) and server lifecycle tests use plain `httptest`.
 - The contract is pinned in `api/openapi.yaml` (never edit by hand). Update: `make contract VERSION=x.y.z`,
   then set `httpapi.ProtocolVersion` to the same version (a test enforces it).
+- Database: SQLite via `internal/db` (`modernc.org/sqlite`, no CGO). Schema changes are new files
+  `internal/db/migrations/NNNN_name.sql` (next number, no gaps); they run on startup. **Never edit a
+  merged migration** – databases in the field already ran it. Public IDs come from `id.New("prefix")`.
 - Keep packages small and focused; no "god files". A voice turn is composed of small stages.
 - Provider calls are always behind interfaces so tests use fakes; tests never need a GPU, network or real API keys.
 - Voice replies must never hang on a failing provider: every external call has a timeout.
@@ -59,4 +62,6 @@ Release (manual, from a machine in the LAN, owner only): tag `vX.Y.Z` on `main`,
 `make release VERSION=X.Y.Z` builds the image and pushes `X.Y.Z` and `latest` to
 `zot.homelab/alfred/alfred-server` (Zot). Needs `docker login zot.homelab` first.
 
-Configuration (env): `ALFRED_HTTP_ADDR` – HTTP listen address, default `:8080`.
+Configuration (env):
+- `ALFRED_HTTP_ADDR` – HTTP listen address, default `:8080`.
+- `ALFRED_DATA_DIR` – data directory (database `alfred.db`), default `data`; `/data` in the image.
