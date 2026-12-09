@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/platteXDlol/alfred-server/internal/contracttest"
 )
 
 func TestHealth(t *testing.T) {
-	srv := httptest.NewServer(NewHandler("1.2.3"))
-	defer srv.Close()
+	srv := contracttest.NewServer(t, NewHandler("1.2.3"))
 
-	res, err := http.Get(srv.URL + "/api/v1/health")
+	res, err := srv.Client().Get(srv.URL + "/api/v1/health")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +36,7 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+// POST /health is not in the contract, so this test bypasses contracttest.
 func TestHealthRejectsOtherMethods(t *testing.T) {
 	srv := httptest.NewServer(NewHandler("dev"))
 	defer srv.Close()
