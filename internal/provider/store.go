@@ -168,8 +168,15 @@ func (s *Store) apiKey(ctx context.Context, id string) (string, error) {
 	if err != nil || !enc.Valid {
 		return "", err
 	}
-	return s.box.Open(enc.String, id)
+	key, err := s.box.Open(enc.String, id)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errUndecryptable, err)
+	}
+	return key, nil
 }
+
+// errUndecryptable means a stored key does not open with the current secret.key.
+var errUndecryptable = errors.New("stored API key cannot be decrypted")
 
 // seal encrypts key for row id; nil or empty becomes SQL NULL.
 func (s *Store) seal(key *string, id string) (any, error) {

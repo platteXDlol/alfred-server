@@ -190,3 +190,16 @@ func TestTestUnknownProvider(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
+
+// A lost or replaced secret.key must not end in a 500: the owner needs to enter the key again.
+func TestUndecryptableKeyIsOkFalse(t *testing.T) {
+	s := newStore(t)
+	p := create(t, s, OpenAI, "http://127.0.0.1:1", new(leakMarker))
+	if _, err := s.db.Exec("UPDATE provider SET api_key_enc = 'v1:00:00' WHERE id = ?", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	res := runTest(t, s, p.ID)
+	if res.OK || !strings.Contains(res.Message, "enter the API key again") {
+		t.Fatalf("result = %+v", res)
+	}
+}

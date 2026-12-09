@@ -45,6 +45,10 @@ func (s *Store) Test(ctx context.Context, id string) (TestResult, error) {
 		return TestResult{}, err
 	}
 	key, err := s.apiKey(ctx, id)
+	if errors.Is(err, errUndecryptable) {
+		return TestResult{Message: "The stored API key cannot be decrypted (was secret.key replaced?). Please enter the API key again.",
+			Models: []string{}, Voices: []string{}}, nil
+	}
 	if err != nil {
 		return TestResult{}, err
 	}
