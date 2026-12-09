@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/id"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
@@ -52,13 +54,18 @@ type Patch struct {
 
 // Store keeps providers in the database, API keys encrypted with box.
 type Store struct {
-	db  *sql.DB
-	box *secretbox.Box
+	db      *sql.DB
+	box     *secretbox.Box
+	client  *http.Client
+	timeout time.Duration
 }
 
 // NewStore returns a Store.
 func NewStore(db *sql.DB, box *secretbox.Box) *Store {
-	return &Store{db: db, box: box}
+	return &Store{db: db, box: box, client: &http.Client{
+		// No redirects: they could carry the API key to another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, timeout: testTimeout}
 }
 
 const columns = "id, name, kind, base_url, api_key_enc IS NOT NULL"
