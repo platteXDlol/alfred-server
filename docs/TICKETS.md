@@ -29,6 +29,8 @@ Deps: T1, protocol P1.
 SQLite + embedded SQL migrations. Tables `person` (exactly one in v1), `room`, `device`.
 Q: SQLite driver (pure Go `modernc.org/sqlite` – no CGO, simpler builds – vs. `mattn/go-sqlite3`);
 migration tool (own small runner vs. goose).
+Decided: `modernc.org/sqlite`, own runner on `PRAGMA user_version`, `ALFRED_DATA_DIR` (image `/data`),
+IDs `prefix_` + 12 random base32 chars.
 - Given an empty data dir, when the server starts, then migrations run once and one person exists.
 Deps: T1.
 
