@@ -53,6 +53,7 @@ Deps: T4.
 
 **T6 Rooms and devices + pairing** – `feat/devices`
 `/rooms*`, `/devices*` per contract; pairing code (short-lived, single use) → device token (stored hashed); revoke.
+Decided: 6-digit code, 10 min, one open code at a time (in memory), 10 wrong codes drop it; revoke deletes the device.
 - Given a used or expired code, then pairing returns 401.
 Deps: T4.
 
