@@ -4,16 +4,20 @@ package device
 import (
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 )
 
 // ErrNotFound means no room or device has the given id.
 var ErrNotFound = errors.New("not found")
 
-// Store keeps rooms and devices in the database.
+// Store keeps rooms and devices in the database and the open pairing code in memory.
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+
+	mu   sync.Mutex
+	code pairingCode
 }
 
 // NewStore returns a Store.
