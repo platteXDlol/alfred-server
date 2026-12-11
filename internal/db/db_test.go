@@ -30,8 +30,8 @@ func TestOpenEmptyDataDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "alfred.db")); err != nil {
 		t.Fatalf("alfred.db not created: %v", err)
 	}
-	if v := userVersion(t, d); v != 3 {
-		t.Fatalf("user_version = %d, want 3", v)
+	if v := userVersion(t, d); v != 4 {
+		t.Fatalf("user_version = %d, want 4", v)
 	}
 	for _, table := range []string{"person", "room", "device", "owner", "session", "provider"} {
 		if !tableExists(t, d, table) {
@@ -140,5 +140,20 @@ func TestSchema(t *testing.T) {
 	}
 	if roomID != nil {
 		t.Fatalf("room_id = %q after room delete, want NULL", *roomID)
+	}
+}
+
+func TestDeviceTokenHashIsUnique(t *testing.T) {
+	d, err := Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	ins := "INSERT INTO device (id, name, type, token_hash) VALUES (?, 'x', 'desktop', 'h')"
+	if _, err := d.Exec(ins, "dev_a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ins, "dev_b"); err == nil {
+		t.Fatal("duplicate token_hash accepted")
 	}
 }
