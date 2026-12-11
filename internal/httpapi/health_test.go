@@ -10,7 +10,7 @@ import (
 )
 
 func TestHealth(t *testing.T) {
-	srv := contracttest.NewServer(t, NewHandler("1.2.3", nil, nil))
+	srv := contracttest.NewServer(t, NewHandler("1.2.3", nil, nil, nil))
 
 	res, err := srv.Client().Get(srv.URL + "/api/v1/health")
 	if err != nil {
@@ -38,7 +38,7 @@ func TestHealth(t *testing.T) {
 
 // POST /health is not in the contract, so this test bypasses contracttest.
 func TestHealthRejectsOtherMethods(t *testing.T) {
-	srv := httptest.NewServer(NewHandler("dev", nil, nil))
+	srv := httptest.NewServer(NewHandler("dev", nil, nil, nil))
 	defer srv.Close()
 
 	res, err := http.Post(srv.URL+"/api/v1/health", "application/json", nil)

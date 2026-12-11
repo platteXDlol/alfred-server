@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/platteXDlol/alfred-server/internal/provider"
 )
@@ -31,7 +30,7 @@ func (a *server) createProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	fields := map[string]string{}
-	checkProviderName(fields, in.Name)
+	checkName(fields, in.Name)
 	if k := provider.Kind(in.Kind); k != provider.OpenAI && k != provider.Anthropic {
 		fields["kind"] = "Must be openai-compatible or anthropic-compatible."
 	}
@@ -63,7 +62,7 @@ func (a *server) updateProvider(w http.ResponseWriter, r *http.Request) {
 	fields := map[string]string{}
 	if in.Name != nil {
 		patch.Name = new(strings.TrimSpace(*in.Name))
-		checkProviderName(fields, *patch.Name)
+		checkName(fields, *patch.Name)
 	}
 	if in.BaseURL != nil {
 		if msg := provider.CheckBaseURL(*in.BaseURL); msg != "" {
@@ -121,10 +120,4 @@ func (a *server) testProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
-}
-
-func checkProviderName(fields map[string]string, name string) {
-	if n := utf8.RuneCountInString(name); n < 1 || n > 80 {
-		fields["name"] = "Must be 1 to 80 characters."
-	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/contracttest"
 	"github.com/platteXDlol/alfred-server/internal/db"
+	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 )
@@ -40,7 +41,7 @@ func newTestAPI(t *testing.T) *testAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler("test", auth.New(d), provider.NewStore(d, box))
+	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d))
 	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d}
 }
 
@@ -276,7 +277,7 @@ func TestSecureCookieOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil))
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil))
 	defer srv.Close()
 
 	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",
