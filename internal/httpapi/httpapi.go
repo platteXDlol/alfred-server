@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
+	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 )
 
@@ -21,12 +22,13 @@ type server struct {
 	auth      *auth.Service
 	limiter   *auth.Limiter
 	providers *provider.Store
+	devices   *device.Store
 }
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -45,6 +47,15 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("PATCH /api/v1/providers/{id}", a.updateProvider)
 	private("DELETE /api/v1/providers/{id}", a.deleteProvider)
 	private("POST /api/v1/providers/{id}/test", a.testProvider)
+	private("GET /api/v1/rooms", a.listRooms)
+	private("POST /api/v1/rooms", a.createRoom)
+	private("PATCH /api/v1/rooms/{id}", a.updateRoom)
+	private("DELETE /api/v1/rooms/{id}", a.deleteRoom)
+	private("GET /api/v1/devices", a.listDevices)
+	private("POST /api/v1/devices/pairing-codes", a.createPairingCode)
+	public("POST /api/v1/devices/pair", a.pairDevice)
+	private("PATCH /api/v1/devices/{id}", a.updateDevice)
+	private("DELETE /api/v1/devices/{id}", a.revokeDevice)
 	return mux
 }
 

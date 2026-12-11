@@ -5,7 +5,7 @@ Home Assistant, web search, memory that follows up on your life, study help, and
 visible control of your desktop and phone. Devices (browser, desktop, phone, Pepper's ghost
 hologram, ESP32 satellites) are optional add-ons that connect to this server.
 
-Status: **M1a in progress** – health, first-time setup, owner login and AI providers. See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
+Status: **M1a in progress** – health, first-time setup, owner login, AI providers, rooms and device pairing. See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Run
 

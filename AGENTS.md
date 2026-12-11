@@ -43,6 +43,7 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 - Auth (`internal/auth`): one owner account, argon2id hashes, sessions stored as SHA-256 token hashes
   (30 days, sliding). New routes in `httpapi.NewHandler` use `private(...)` (session required, contract
   default); only routes with `security: []` in the contract use `public(...)`.
+- Tokens (sessions, devices) are stored only as SHA-256 hashes; the plain token is returned once.
 - Secrets in the DB (provider API keys, later HA token etc.) are sealed with `internal/secretbox`
   (AES-256-GCM, key from `secret.key`, row id as associated data) and never returned by the API.
 - Keep packages small and focused; no "god files". A voice turn is composed of small stages.

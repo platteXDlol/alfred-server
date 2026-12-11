@@ -15,6 +15,7 @@ import (
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
+	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
@@ -74,7 +75,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box)))
+	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), device.NewStore(database)))
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".

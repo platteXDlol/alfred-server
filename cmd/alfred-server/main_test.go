@@ -43,7 +43,7 @@ func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, httpapi.NewHandler("test", nil, nil)) }()
+	go func() { done <- serve(ctx, ln, httpapi.NewHandler("test", nil, nil, nil)) }()
 
 	res, err := http.Get("http://" + ln.Addr().String() + "/api/v1/health")
 	if err != nil {
