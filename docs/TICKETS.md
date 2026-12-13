@@ -119,3 +119,16 @@ Deps: T8.
 CI publishes the image (with the `alfred-web` build inside); `compose.image.yml`; quick-install
 guide (< 30 min to first answer). Q: how the web build gets into the image (release artifact vs. build stage).
 Deps: T1–T17, web W1.
+
+## Custom voices (added 2026-12-13)
+
+**T19 Custom voices** – `feat/custom-voices`
+`/voices` per contract (protocol P6): store uploaded recordings as 24 kHz mono PCM in the data dir
+(converted on upload), name + reference text in the DB; send the voice chosen in settings with every
+TTS request as `voice_ref` (base64 WAV) + `reference_text` (VoxCPM2 streaming: `options.retry_badcase=false`).
+Template: slowcore `src/runtime/providers.ts` (`agentVoice`), `src/providers/native-audio.ts`, `docs/dashboard.md`.
+Q: audio conversion in Go (ffmpeg in the image vs. a pure-Go decoder for a few formats);
+fill an empty reference text with the configured speech to text (slowcore) vs. require it.
+- Given a 3 s or 40 s clip, then upload fails with a field error and nothing is stored.
+- Given a custom voice in settings, when Alfred speaks, then the TTS request carries `voice_ref` and `reference_text` (fake provider).
+Deps: T8, T10, protocol P6.
