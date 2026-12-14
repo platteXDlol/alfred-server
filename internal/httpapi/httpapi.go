@@ -10,6 +10,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/settings"
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
@@ -23,12 +24,13 @@ type server struct {
 	limiter   *auth.Limiter
 	providers *provider.Store
 	devices   *device.Store
+	settings  *settings.Store
 }
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -56,6 +58,8 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	public("POST /api/v1/devices/pair", a.pairDevice)
 	private("PATCH /api/v1/devices/{id}", a.updateDevice)
 	private("DELETE /api/v1/devices/{id}", a.revokeDevice)
+	private("GET /api/v1/settings", a.getSettings)
+	private("PATCH /api/v1/settings", a.updateSettings)
 	return mux
 }
 

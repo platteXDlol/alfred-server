@@ -1,0 +1,143 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/settings"
+)
+
+func (a *server) getSettings(w http.ResponseWriter, r *http.Request) {
+	st, err := a.settings.Get(r.Context())
+	if err != nil {
+		writeInternal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// updateSettings changes only the fields sent. Nested field errors use dotted keys
+// (homeAssistant.url, models.fastModel), which the dashboard shows at the field.
+func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		AssistantName *string                    `json:"assistantName"`
+		FormOfAddress *string                    `json:"formOfAddress"`
+		Models        map[string]json.RawMessage `json:"models"`
+		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
+		Search        map[string]json.RawMessage `json:"search"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	fields := map[string]string{}
+	p := settings.Patch{
+		HAURL:        urlField(fields, "homeAssistant.url", in.HomeAssistant["url"]),
+		HAToken:      nullable(fields, "homeAssistant.token", in.HomeAssistant["token"]),
+		SearchKind:   nullable(fields, "search.kind", in.Search["kind"]),
+		SearchURL:    urlField(fields, "search.url", in.Search["url"]),
+		SearchAPIKey: nullable(fields, "search.apiKey", in.Search["apiKey"]),
+		Models:       a.modelChoices(r, fields, in.Models),
+	}
+	if in.AssistantName != nil {
+		p.AssistantName = new(strings.TrimSpace(*in.AssistantName))
+		if n := utf8.RuneCountInString(*p.AssistantName); n < 1 || n > 40 {
+			fields["assistantName"] = "Must be 1 to 40 characters."
+		}
+	}
+	if in.FormOfAddress != nil {
+		p.FormOfAddress = new(strings.TrimSpace(*in.FormOfAddress))
+		if utf8.RuneCountInString(*p.FormOfAddress) > 40 {
+			fields["formOfAddress"] = "Must be at most 40 characters."
+		}
+	}
+	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
+		fields["search.kind"] = "Must be searxng, brave, tavily or null."
+	}
+	if len(fields) > 0 {
+		writeFieldErrors(w, fields)
+		return
+	}
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && !p.HAURL.Set && !p.HAToken.Set &&
+		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
+		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
+		return
+	}
+	st, err := a.settings.Update(r.Context(), p)
+	// A provider deleted between the check above and the update.
+	if unknown, ok := errors.AsType[*settings.UnknownProviderError](err); ok {
+		for _, role := range unknown.Roles {
+			fields["models."+string(role)] = "No such provider."
+		}
+		writeFieldErrors(w, fields)
+		return
+	}
+	if err != nil {
+		writeInternal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// modelChoices validates the models object; unknown jobs are ignored like unknown fields.
+func (a *server) modelChoices(r *http.Request, fields map[string]string, raw map[string]json.RawMessage) map[settings.Role]*settings.ModelRef {
+	models := map[settings.Role]*settings.ModelRef{}
+	for _, role := range settings.Roles {
+		msg, ok := raw[string(role)]
+		if !ok {
+			continue
+		}
+		key := "models." + string(role)
+		if string(msg) == "null" {
+			models[role] = nil
+			continue
+		}
+		var ref settings.ModelRef
+		if err := json.Unmarshal(msg, &ref); err != nil {
+			fields[key] = "Must be an object with providerId and model, or null."
+			continue
+		}
+		ref.Model = strings.TrimSpace(ref.Model)
+		switch _, err := a.providers.Get(r.Context(), ref.ProviderID); {
+		case errors.Is(err, provider.ErrNotFound):
+			fields[key] = "No such provider."
+		case err != nil:
+			fields[key] = "Could not check the provider. Try again."
+		case ref.Model == "":
+			fields[key] = "Choose a model."
+		case ref.Voice != "" && role != settings.TextToSpeech:
+			fields[key] = "Only text to speech has a voice."
+		}
+		models[role] = &ref
+	}
+	return models
+}
+
+// nullable reads an optional string that may be null: absent keeps, null clears.
+func nullable(fields map[string]string, key string, raw json.RawMessage) settings.Field {
+	if raw == nil {
+		return settings.Field{}
+	}
+	f := settings.Field{Set: true}
+	if string(raw) != "null" && json.Unmarshal(raw, &f.Value) != nil {
+		fields[key] = "Must be a string or null."
+	}
+	return f
+}
+
+// urlField is nullable plus a URL check; an empty string clears like null.
+func urlField(fields map[string]string, key string, raw json.RawMessage) settings.Field {
+	f := nullable(fields, key, raw)
+	if f.Value != nil && strings.TrimSpace(*f.Value) == "" {
+		f.Value = nil
+	}
+	if f.Value != nil {
+		if msg := provider.CheckBaseURL(*f.Value); msg != "" {
+			fields[key] = msg
+		}
+	}
+	return f
+}

@@ -1,0 +1,113 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// leakCanary is sent as the Home Assistant token; no response may ever contain it.
+const leakCanary = "ha-token-must-never-leak"
+
+// addProvider creates a provider through the API and returns its id.
+func (a *testAPI) addProvider(c *http.Client, name string) string {
+	a.t.Helper()
+	r := a.do(c, "POST", "/providers", `{"name":"`+name+`","kind":"openai-compatible","baseUrl":"http://ollama:11434/v1"}`)
+	expect(a.t, r, http.StatusCreated, "")
+	return r.body["id"].(string)
+}
+
+func TestSettingsDefaultsAndUpdate(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.loggedIn()
+
+	r := a.do(c, "GET", "/settings", "")
+	expect(t, r, http.StatusOK, "")
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] models:map[fastModel:<nil> fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
+		t.Fatalf("defaults = %v", r.body)
+	}
+
+	prov := a.addProvider(c, "Ollama")
+	r = a.do(c, "PATCH", "/settings", `{
+		"assistantName": " Jarvis ",
+		"formOfAddress": " Master ",
+		"models": {
+			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b "},
+			"textToSpeech": {"providerId": "`+prov+`", "model": "kokoro", "voice": "bm_george"}
+		},
+		"homeAssistant": {"url": "http://homeassistant.local:8123", "token": "`+leakCanary+`"},
+		"search": {"kind": "searxng", "url": "http://searxng:8080"}
+	}`)
+	expect(t, r, http.StatusOK, "")
+	if strings.Contains(fmt.Sprint(r.body), leakCanary) {
+		t.Fatalf("response contains the token: %v", r.body)
+	}
+	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" {
+		t.Errorf("names = %v", r.body)
+	}
+	models := r.body["models"].(map[string]any)
+	if fmt.Sprint(models["fastModel"]) != "map[model:llama3.2:3b providerId:"+prov+"]" ||
+		fmt.Sprint(models["textToSpeech"]) != "map[model:kokoro providerId:"+prov+" voice:bm_george]" {
+		t.Errorf("models = %v", models)
+	}
+	if fmt.Sprint(r.body["homeAssistant"]) != "map[hasToken:true url:http://homeassistant.local:8123]" {
+		t.Errorf("homeAssistant = %v", r.body["homeAssistant"])
+	}
+
+	// Only the fields sent change; null clears a model, a URL and a secret.
+	r = a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null}, "homeAssistant": {"token": null}, "search": {"url": null}}`)
+	expect(t, r, http.StatusOK, "")
+	models = r.body["models"].(map[string]any)
+	if models["fastModel"] != nil || models["textToSpeech"] == nil || r.body["assistantName"] != "Jarvis" {
+		t.Errorf("after partial update = %v", r.body)
+	}
+	if fmt.Sprint(r.body["homeAssistant"]) != "map[hasToken:false url:http://homeassistant.local:8123]" ||
+		fmt.Sprint(r.body["search"]) != "map[hasApiKey:false kind:searxng url:<nil>]" {
+		t.Errorf("services = %v %v", r.body["homeAssistant"], r.body["search"])
+	}
+	if got := a.do(c, "GET", "/settings", ""); fmt.Sprint(got.body) != fmt.Sprint(r.body) {
+		t.Errorf("GET after PATCH = %v, want %v", got.body, r.body)
+	}
+}
+
+// Field error keys are dotted for nested fields, like the dashboard expects (W7).
+func TestSettingsValidation(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.loggedIn()
+	prov := a.addProvider(c, "Ollama")
+
+	for _, tc := range []struct{ body, field string }{
+		{`{"assistantName": "  "}`, "assistantName"},
+		{`{"assistantName": "` + strings.Repeat("a", 41) + `"}`, "assistantName"},
+		{`{"formOfAddress": "` + strings.Repeat("ä", 41) + `"}`, "formOfAddress"},
+		{`{"homeAssistant": {"url": "homeassistant.local"}}`, "homeAssistant.url"},
+		{`{"homeAssistant": {"token": 42}}`, "homeAssistant.token"},
+		{`{"search": {"url": "ftp://searxng"}}`, "search.url"},
+		{`{"search": {"kind": "bing"}}`, "search.kind"},
+		{`{"models": {"fastModel": {"providerId": "prov_nope", "model": "x"}}}`, "models.fastModel"},
+		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": " "}}}`, "models.fullModel"},
+		{`{"models": {"fastModel": {"providerId": "` + prov + `", "model": "x", "voice": "v"}}}`, "models.fastModel"},
+		{`{"models": {"speechToText": "whisper"}}`, "models.speechToText"},
+	} {
+		fieldError(t, a.do(c, "PATCH", "/settings", tc.body), tc.field)
+	}
+
+	// Several problems are reported at once, and nothing is saved.
+	r := a.do(c, "PATCH", "/settings", `{"assistantName": "Jarvis", "models": {"speechToText": {"providerId": "prov_nope", "model": "x"}}, "search": {"kind": "bing"}}`)
+	fieldError(t, r, "models.speechToText")
+	fieldError(t, r, "search.kind")
+	if got := a.do(c, "GET", "/settings", ""); got.body["assistantName"] != "Alfred" {
+		t.Errorf("a rejected PATCH changed the name: %v", got.body)
+	}
+
+	expect(t, a.do(c, "PATCH", "/settings", `{}`), http.StatusBadRequest, "invalid_input")
+	expect(t, a.do(c, "PATCH", "/settings", `[]`), http.StatusBadRequest, "invalid_input")
+}
+
+func TestSettingsNeedLogin(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.client()
+	expect(t, a.do(c, "GET", "/settings", ""), http.StatusUnauthorized, "unauthorized")
+	expect(t, a.do(c, "PATCH", "/settings", `{"formOfAddress": "Sir"}`), http.StatusUnauthorized, "unauthorized")
+}
