@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -56,16 +55,12 @@ type Patch struct {
 type Store struct {
 	db      *sql.DB
 	box     *secretbox.Box
-	client  *http.Client
-	timeout time.Duration
+	timeout time.Duration // of a provider test
 }
 
 // NewStore returns a Store.
 func NewStore(db *sql.DB, box *secretbox.Box) *Store {
-	return &Store{db: db, box: box, client: &http.Client{
-		// No redirects: they could carry the API key to another host.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}, timeout: testTimeout}
+	return &Store{db: db, box: box, timeout: testTimeout}
 }
 
 const columns = "id, name, kind, base_url, api_key_enc IS NOT NULL"
@@ -170,13 +165,10 @@ func (s *Store) apiKey(ctx context.Context, id string) (string, error) {
 	}
 	key, err := s.box.Open(enc.String, id)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", errUndecryptable, err)
+		return "", fmt.Errorf("%w: %w", ErrKeyUnreadable, err)
 	}
 	return key, nil
 }
-
-// errUndecryptable means a stored key does not open with the current secret.key.
-var errUndecryptable = errors.New("stored API key cannot be decrypted")
 
 // seal encrypts key for row id; nil or empty becomes SQL NULL.
 func (s *Store) seal(key *string, id string) (any, error) {
