@@ -52,7 +52,7 @@ func Stream(ctx context.Context, c provider.Conn, model, system string, messages
 	}
 	res, err := c.Do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(b))
 	if err != nil {
-		return fmt.Errorf("language model: %w", err)
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 
@@ -69,7 +69,7 @@ func Stream(ctx context.Context, c provider.Conn, model, system string, messages
 		}
 		delta, done, err := parse(strings.TrimSpace(data))
 		if err != nil {
-			return fmt.Errorf("language model: %w", err)
+			return err
 		}
 		if delta != "" {
 			if err := onDelta(delta); err != nil {
@@ -81,9 +81,9 @@ func Stream(ctx context.Context, c provider.Conn, model, system string, messages
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return fmt.Errorf("language model: %w", err)
+		return err
 	}
-	return fmt.Errorf("language model: %w", errEndedEarly)
+	return errEndedEarly
 }
 
 type providerError struct {

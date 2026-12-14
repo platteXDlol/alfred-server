@@ -47,14 +47,14 @@ func Transcribe(ctx context.Context, c provider.Conn, model string, pcm []byte, 
 
 	res, err := c.Do(ctx, http.MethodPost, "/v1/audio/transcriptions", mw.FormDataContentType(), &body)
 	if err != nil {
-		return "", fmt.Errorf("speech to text: %w", err)
+		return "", err
 	}
 	defer func() { _ = res.Body.Close() }()
 	var out struct {
 		Text string `json:"text"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, maxTranscript)).Decode(&out); err != nil {
-		return "", fmt.Errorf("speech to text: invalid answer: %w", err)
+		return "", fmt.Errorf("invalid answer: %w", err)
 	}
 	return strings.TrimSpace(out.Text), nil
 }
@@ -73,7 +73,7 @@ func Synthesize(ctx context.Context, c provider.Conn, model, voice, text string)
 	b, _ := json.Marshal(req) // a map of strings always marshals
 	res, err := c.Do(ctx, http.MethodPost, "/v1/audio/speech", "application/json", bytes.NewReader(b))
 	if err != nil {
-		return audio.Format{}, nil, fmt.Errorf("text to speech: %w", err)
+		return audio.Format{}, nil, err
 	}
 	ct := res.Header.Get("Content-Type")
 	switch {
@@ -81,19 +81,19 @@ func Synthesize(ctx context.Context, c provider.Conn, model, voice, text string)
 		defer func() { _ = res.Body.Close() }()
 		wav, err := io.ReadAll(io.LimitReader(res.Body, maxWAV+1))
 		if err != nil {
-			return audio.Format{}, nil, fmt.Errorf("text to speech: %w", err)
+			return audio.Format{}, nil, err
 		}
 		if len(wav) > maxWAV {
-			return audio.Format{}, nil, errors.New("text to speech: answer too large")
+			return audio.Format{}, nil, errors.New("answer too large")
 		}
 		pcm, f, err := audio.DecodeWAV(wav)
 		if err != nil {
-			return audio.Format{}, nil, fmt.Errorf("text to speech: %w", err)
+			return audio.Format{}, nil, err
 		}
 		return f, io.NopCloser(bytes.NewReader(pcm)), nil
 	case strings.Contains(ct, "json"), strings.HasPrefix(ct, "text/"), strings.Contains(ct, "mpeg"), strings.Contains(ct, "ogg"):
 		_ = res.Body.Close()
-		return audio.Format{}, nil, fmt.Errorf("text to speech: answer is %s, not audio", ct)
+		return audio.Format{}, nil, fmt.Errorf("answer is %s, not audio", ct)
 	default:
 		return rawPCM, res.Body, nil
 	}
