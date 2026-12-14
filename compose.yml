@@ -5,6 +5,7 @@ services:
     image: alfred-server:dev
     ports:
       - "8080:8080"
+      - "10700:10700" # devices (Wyoming TCP)
     volumes:
       - alfred-data:/data
     restart: unless-stopped

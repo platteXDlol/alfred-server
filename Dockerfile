@@ -20,5 +20,6 @@ COPY --from=build /out/alfred-server /alfred-server
 COPY --from=build --chown=65532:65532 --chmod=700 /out/data /data
 ENV ALFRED_DATA_DIR=/data
 VOLUME /data
-EXPOSE 8080
+# 8080: HTTP API and dashboard, 10700: devices (Wyoming TCP).
+EXPOSE 8080 10700
 ENTRYPOINT ["/alfred-server"]

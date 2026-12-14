@@ -60,6 +60,9 @@ Deps: T4.
 **T7 Wyoming transport + hello** – `feat/wyoming-transport`
 Wyoming framing (header, data, payload; size limits), TCP listener, `alfred-hello` / `alfred-welcome`,
 version check, revoked-token refusal. Template: slowcore `src/protocol/`, `src/transport/wyoming/`.
+Decided: `ALFRED_WYOMING_ADDR` (`:10700`), TCP keepalive instead of an idle timeout, new connection replaces
+the old one, revoke closes the live connection, limits 1 MiB / hello 5 s / 100 connections,
+`online` in `GET /devices` from the live connections.
 - Given a malformed or oversized frame, then the connection closes with `error` and the server keeps running.
 Deps: T6, protocol P2.
 
