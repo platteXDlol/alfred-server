@@ -1,0 +1,260 @@
+// Package devicelink accepts device connections over Wyoming TCP (PROTOCOL.md 1–4):
+// alfred-hello / alfred-welcome, version and token check, and which devices are online.
+package devicelink
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/wyoming"
+)
+
+// Devices is what the link needs from the device store.
+type Devices interface {
+	DeviceByToken(ctx context.Context, token string) (device.Device, error)
+	Seen(ctx context.Context, deviceID string) error
+}
+
+// Server tracks one live connection per device.
+type Server struct {
+	devices       Devices
+	assistantName func(context.Context) (string, error)
+	protocol      string
+
+	maxFrame     int
+	helloTimeout time.Duration
+	writeTimeout time.Duration
+	slots        chan struct{} // one per open connection, so a flood cannot exhaust memory
+
+	mu    sync.Mutex
+	conns map[string]*conn // by device id, after welcome
+	wg    sync.WaitGroup
+}
+
+// New returns a Server speaking protocol (e.g. "0.1.0"). assistantName is read for each welcome.
+func New(devices Devices, assistantName func(context.Context) (string, error), protocol string) *Server {
+	return &Server{
+		devices: devices, assistantName: assistantName, protocol: protocol,
+		maxFrame:     1 << 20, // audio chunks are ~3 KB; 1 MiB leaves room, bounds memory per client
+		helloTimeout: 5 * time.Second,
+		writeTimeout: 10 * time.Second,
+		slots:        make(chan struct{}, 100),
+		conns:        map[string]*conn{},
+	}
+}
+
+// conn is one device connection; send is safe for concurrent use.
+type conn struct {
+	nc           net.Conn
+	writeTimeout time.Duration
+	mu           sync.Mutex
+}
+
+func (c *conn) send(typ string, data any) error {
+	ev, err := wyoming.New(typ, data)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = c.nc.SetWriteDeadline(time.Now().Add(c.writeTimeout))
+	return wyoming.Write(c.nc, ev)
+}
+
+// fail sends an error event (PROTOCOL.md 4.6) and closes the connection.
+func (c *conn) fail(code, message string) {
+	_ = c.send("error", map[string]string{"code": code, "message": message})
+	_ = c.nc.Close()
+}
+
+// Serve accepts connections on ln until ctx ends, then closes them all and returns.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	for {
+		nc, err := ln.Accept()
+		if err != nil {
+			s.wg.Wait()
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		c := &conn{nc: nc, writeTimeout: s.writeTimeout}
+		select {
+		case s.slots <- struct{}{}:
+		default:
+			c.fail("too_many_connections", "The server has too many open connections. Try again later.")
+			continue
+		}
+		s.wg.Go(func() {
+			defer func() { <-s.slots }()
+			stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
+			defer stop()
+			s.handle(ctx, c)
+		})
+	}
+}
+
+func (s *Server) handle(ctx context.Context, c *conn) {
+	defer func() { _ = c.nc.Close() }()
+	r := wyoming.NewReader(c.nc, s.maxFrame)
+
+	_ = c.nc.SetReadDeadline(time.Now().Add(s.helloTimeout))
+	ev, err := r.Read()
+	if err != nil {
+		s.readFailed(c, err)
+		return
+	}
+	deviceID, ok := s.hello(ctx, c, ev)
+	if !ok {
+		return
+	}
+	defer s.goodbye(c, deviceID)
+
+	_ = c.nc.SetReadDeadline(time.Time{}) // idle devices stay; TCP keepalive finds dead peers
+	for {
+		if _, err := r.Read(); err != nil {
+			s.readFailed(c, err)
+			return
+		}
+		// T8 handles voice turns; until then every other event is ignored (PROTOCOL.md 2).
+	}
+}
+
+// hello checks the first event and answers alfred-welcome or error. On success the
+// connection is registered and replaces an older one of the same device.
+func (s *Server) hello(ctx context.Context, c *conn, ev wyoming.Event) (string, bool) {
+	var hello struct {
+		Token    string `json:"token"`
+		Protocol string `json:"protocol"`
+	}
+	if ev.Type != "alfred-hello" {
+		c.fail("unauthorized", "Send alfred-hello first.")
+		return "", false
+	}
+	if err := ev.Decode(&hello); err != nil {
+		c.fail("invalid_event", "alfred-hello data is not valid.")
+		return "", false
+	}
+	if !compatible(hello.Protocol, s.protocol) {
+		c.fail("unsupported_protocol", fmt.Sprintf("The server speaks protocol %s; this device speaks %q.", s.protocol, hello.Protocol))
+		return "", false
+	}
+	d, err := s.devices.DeviceByToken(ctx, hello.Token)
+	if errors.Is(err, device.ErrNotFound) {
+		c.fail("unauthorized", "Unknown or revoked token. Pair the device again.")
+		return "", false
+	}
+	name, nameErr := s.assistantName(ctx)
+	if err != nil || nameErr != nil {
+		slog.Error("device hello failed", "err", errors.Join(err, nameErr))
+		c.fail("internal", "Something went wrong on the server.")
+		return "", false
+	}
+	// Register before the welcome: once the device has it, it may reconnect at once, and that
+	// newer connection must not be overwritten by this one registering late.
+	s.mu.Lock()
+	old := s.conns[d.ID]
+	s.conns[d.ID] = c
+	s.mu.Unlock()
+	if old != nil {
+		_ = old.nc.Close() // a reconnecting device must not be locked out by its own dead socket
+	}
+	// A failed send is not checked: the read loop then fails and goodbye unregisters.
+	_ = c.send("alfred-welcome", map[string]string{"deviceId": d.ID, "protocol": s.protocol, "assistantName": name})
+	s.seen(d.ID)
+	slog.Info("device connected", "device", d.ID, "remote", c.nc.RemoteAddr().String())
+	return d.ID, true
+}
+
+func (s *Server) goodbye(c *conn, deviceID string) {
+	s.mu.Lock()
+	if s.conns[deviceID] == c {
+		delete(s.conns, deviceID)
+	}
+	s.mu.Unlock()
+	s.seen(deviceID)
+	slog.Info("device disconnected", "device", deviceID)
+}
+
+// seen records lastSeenAt; it runs while the server may be shutting down, so it has its own context.
+func (s *Server) seen(deviceID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.devices.Seen(ctx, deviceID); err != nil {
+		slog.Error("record device seen", "device", deviceID, "err", err)
+	}
+}
+
+// readFailed answers broken frames with an error event; a closed or silent peer just ends.
+func (s *Server) readFailed(c *conn, err error) {
+	switch {
+	case errors.Is(err, wyoming.ErrTooLarge):
+		c.fail("invalid_event", fmt.Sprintf("Event larger than %d bytes.", s.maxFrame))
+	case errors.Is(err, wyoming.ErrMalformed):
+		c.fail("invalid_event", "Not a valid Wyoming event.")
+	case errors.Is(err, io.EOF), errors.Is(err, net.ErrClosed):
+	default:
+		var ne net.Error
+		if !errors.As(err, &ne) || !ne.Timeout() {
+			slog.Debug("device read failed", "err", err)
+		}
+	}
+}
+
+// Online reports whether the device has a live connection.
+func (s *Server) Online(deviceID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conns[deviceID] != nil
+}
+
+// Disconnect closes the device's connection with error unauthorized (used when it is revoked).
+func (s *Server) Disconnect(deviceID string) {
+	s.mu.Lock()
+	c := s.conns[deviceID]
+	s.mu.Unlock()
+	if c != nil {
+		c.fail("unauthorized", "Token revoked.")
+	}
+}
+
+// compatible reports whether a device protocol version works with the server's:
+// same major, and while 0.x also the same minor (PROTOCOL.md 4.2, 6).
+func compatible(device, server string) bool {
+	d, ok1 := majorMinor(device)
+	s, ok2 := majorMinor(server)
+	return ok1 && ok2 && d[0] == s[0] && (s[0] != 0 || d[1] == s[1])
+}
+
+func majorMinor(v string) ([2]int, bool) {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return [2]int{}, false
+	}
+	var out [2]int
+	for i := range 3 {
+		n, err := strconv.Atoi(parts[i])
+		if err != nil || n < 0 {
+			return [2]int{}, false
+		}
+		if i < 2 {
+			out[i] = n
+		}
+	}
+	return out, true
+}
