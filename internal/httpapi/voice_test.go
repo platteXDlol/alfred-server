@@ -13,8 +13,8 @@ import (
 	"github.com/coder/websocket"
 )
 
-// ServeBrowser echoes every byte, like a device link that answers each event, and closes
-// the socket when ctx ends (logout).
+// ServeBrowser echoes every byte, like a device link that answers each event, until the
+// socket or ctx ends.
 func (p *fakePresence) ServeBrowser(ctx context.Context, nc net.Conn) {
 	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
 	defer stop()
@@ -92,7 +92,10 @@ func TestVoiceClosedOnLogout(t *testing.T) {
 	c := a.loggedIn()
 	ws := a.dialVoice(c)
 	expect(t, a.do(c, "POST", "/auth/logout", ""), http.StatusNoContent, "")
-	closed(t, ws)
+	// A clean close tells the dashboard not to reconnect, unlike a dropped network (1006).
+	if status := closed(t, ws); status != websocket.StatusNormalClosure {
+		t.Fatalf("close status = %v, want 1000", status)
+	}
 }
 
 func TestVoiceClosedOnPasswordChange(t *testing.T) {

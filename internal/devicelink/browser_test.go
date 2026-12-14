@@ -81,7 +81,7 @@ func TestBrowserVersionCheck(t *testing.T) {
 	c.expectError("unsupported_protocol")
 }
 
-// Logout or password change cancels ctx (PROTOCOL.md 1.1: the server closes the socket).
+// Server shutdown cancels ctx.
 func TestBrowserClosedWhenContextEnds(t *testing.T) {
 	h := start(t)
 	ctx, cancel := context.WithCancel(context.Background())

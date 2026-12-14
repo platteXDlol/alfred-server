@@ -114,8 +114,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 }
 
 // ServeBrowser speaks the device protocol on the dashboard's voice WebSocket (PROTOCOL.md 1.1)
-// until the connection ends. The caller has checked the owner's session; when ctx ends
-// (logout, password change, shutdown) the connection is closed.
+// until the connection ends. The caller has checked the owner's session and closes the
+// socket when it ends; when ctx ends (shutdown) the connection is closed.
 func (s *Server) ServeBrowser(ctx context.Context, nc net.Conn) {
 	c := &conn{nc: nc, writeTimeout: s.writeTimeout, browser: true}
 	if s.takeSlot(c) {
