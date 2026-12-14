@@ -37,11 +37,52 @@ var (
 type Service struct {
 	db  *sql.DB
 	now func() time.Time
+
+	mu       sync.Mutex
+	watchers map[*watcher]struct{} // live connections that end with their session
+}
+
+type watcher struct {
+	hash   string
+	cancel context.CancelCauseFunc
 }
 
 // New returns a Service using db (opened with internal/db).
 func New(db *sql.DB) *Service {
-	return &Service{db: db, now: time.Now}
+	return &Service{db: db, now: time.Now, watchers: map[*watcher]struct{}{}}
+}
+
+// SessionContext returns a context that ends with cause ErrNoSession when the session of
+// token is logged out or ended by a password change. Call stop when the connection ends.
+// shortcut: idle expiry (SessionTTL) does not end it; a socket outlives an unused session.
+func (s *Service) SessionContext(ctx context.Context, token string) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	w := &watcher{hash: hashToken(token), cancel: cancel}
+	s.mu.Lock()
+	s.watchers[w] = struct{}{}
+	s.mu.Unlock()
+	// Checked after registering, so a logout in between cannot be missed.
+	if _, _, err := s.Session(ctx, token); err != nil {
+		cancel(err)
+	}
+	return ctx, func() {
+		s.mu.Lock()
+		delete(s.watchers, w)
+		s.mu.Unlock()
+		cancel(context.Canceled)
+	}
+}
+
+// endSessions ends the contexts of every session hash that matches.
+func (s *Service) endSessions(match func(hash string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for w := range s.watchers {
+		if match(w.hash) {
+			w.cancel(ErrNoSession)
+			delete(s.watchers, w)
+		}
+	}
 }
 
 // SetupRequired reports whether the owner account still has to be created.
@@ -138,8 +179,12 @@ func (s *Service) Session(ctx context.Context, token string) (username string, r
 
 // Logout ends the session of token; an unknown token is not an error.
 func (s *Service) Logout(ctx context.Context, token string) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM session WHERE token_hash = ?", hashToken(token))
-	return err
+	hash := hashToken(token)
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM session WHERE token_hash = ?", hash); err != nil {
+		return err
+	}
+	s.endSessions(func(h string) bool { return h == hash })
+	return nil
 }
 
 // ChangePassword sets a new password if current is right (else ErrWrongPassword)
@@ -183,7 +228,11 @@ func (s *Service) setPassword(ctx context.Context, password, keepHash string) er
 	if _, err := tx.ExecContext(ctx, "DELETE FROM session WHERE token_hash != ?", keepHash); err != nil {
 		return fmt.Errorf("end sessions: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.endSessions(func(h string) bool { return h != keepHash })
+	return nil
 }
 
 func (s *Service) owner(ctx context.Context) (username, passwordHash string, err error) {
