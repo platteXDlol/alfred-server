@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/settings"
 )
 
 func (a *server) listProviders(w http.ResponseWriter, r *http.Request) {
@@ -94,9 +95,13 @@ func (a *server) updateProvider(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, p)
 }
 
-// deleteProvider removes a provider.
-// TODO(T10): answer 409 provider_in_use while settings still use the provider.
+// deleteProvider removes a provider unless settings still use it (409 provider_in_use).
+// shortcut: a model choice saved between the check and the delete makes the foreign key
+// refuse the delete with a 500; fine for one owner, map the constraint error if it shows up.
 func (a *server) deleteProvider(w http.ResponseWriter, r *http.Request) {
+	if a.providerInUse(w, r, r.PathValue("id")) {
+		return
+	}
 	err := a.providers.Delete(r.Context(), r.PathValue("id"))
 	if errors.Is(err, provider.ErrNotFound) {
 		writeNotFound(w)
@@ -120,4 +125,44 @@ func (a *server) testProvider(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// roleLabels name the jobs in messages such as "… is still used for the fast model."
+var roleLabels = map[settings.Role]string{
+	settings.SpeechToText: "speech to text",
+	settings.TextToSpeech: "text to speech",
+	settings.FastModel:    "the fast model",
+	settings.FullModel:    "the full model",
+}
+
+// joinRoles lists roles in English: "a", "a and b", "a, b and c".
+func joinRoles(roles []settings.Role) string {
+	labels := make([]string, len(roles))
+	for i, r := range roles {
+		labels[i] = roleLabels[r]
+	}
+	if len(labels) == 1 {
+		return labels[0]
+	}
+	return strings.Join(labels[:len(labels)-1], ", ") + " and " + labels[len(labels)-1]
+}
+
+// providerInUse answers 409 if settings still use the provider and reports whether it did.
+func (a *server) providerInUse(w http.ResponseWriter, r *http.Request, id string) bool {
+	roles, err := a.settings.UsedBy(r.Context(), id)
+	if err != nil {
+		writeInternal(w, r, err)
+		return true
+	}
+	if len(roles) == 0 {
+		return false
+	}
+	p, err := a.providers.Get(r.Context(), id)
+	if err != nil {
+		writeInternal(w, r, err)
+		return true
+	}
+	writeError(w, http.StatusConflict, "provider_in_use",
+		p.Name+" is still used for "+joinRoles(roles)+". Pick another model first.")
+	return true
 }

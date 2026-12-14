@@ -116,3 +116,20 @@ func TestProvidersNeedSession(t *testing.T) {
 	a.setup(a.client())
 	expect(t, a.do(a.client(), "GET", "/providers", ""), http.StatusUnauthorized, "unauthorized")
 }
+
+func TestDeleteProviderInUse(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.loggedIn()
+	prov := a.addProvider(c, "Ollama (local)")
+	ref := `{"providerId": "` + prov + `", "model": "m"}`
+	expect(t, a.do(c, "PATCH", "/settings", `{"models": {"fastModel": `+ref+`, "speechToText": `+ref+`}}`), http.StatusOK, "")
+
+	r := a.do(c, "DELETE", "/providers/"+prov, "")
+	expect(t, r, http.StatusConflict, "provider_in_use")
+	if want := "Ollama (local) is still used for speech to text and the fast model. Pick another model first."; r.body["message"] != want {
+		t.Errorf("message = %q, want %q", r.body["message"], want)
+	}
+
+	expect(t, a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null, "speechToText": null}}`), http.StatusOK, "")
+	expect(t, a.do(c, "DELETE", "/providers/"+prov, ""), http.StatusNoContent, "")
+}
