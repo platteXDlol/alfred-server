@@ -25,12 +25,19 @@ type server struct {
 	providers *provider.Store
 	devices   *device.Store
 	settings  *settings.Store
+	presence  Presence
+}
+
+// Presence is the live state of device connections (devicelink.Server).
+type Presence interface {
+	Online(deviceID string) bool
+	Disconnect(deviceID string) // closes the device's connection, e.g. after revoking it
 }
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, presence Presence) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, presence: presence}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }

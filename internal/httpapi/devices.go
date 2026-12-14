@@ -69,6 +69,9 @@ func (a *server) listDevices(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err)
 		return
 	}
+	for i := range list {
+		list[i].Online = a.presence.Online(list[i].ID)
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -141,11 +144,17 @@ func (a *server) updateDevice(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, map[string]string{"roomId": "No such room."})
 		return
 	}
+	d.Online = a.presence.Online(d.ID)
 	writeResult(w, r, http.StatusOK, d, err)
 }
 
+// revokeDevice deletes the device and closes its live connection right away.
 func (a *server) revokeDevice(w http.ResponseWriter, r *http.Request) {
-	writeResult(w, r, http.StatusNoContent, nil, a.devices.RevokeDevice(r.Context(), r.PathValue("id")))
+	err := a.devices.RevokeDevice(r.Context(), r.PathValue("id"))
+	if err == nil {
+		a.presence.Disconnect(r.PathValue("id"))
+	}
+	writeResult(w, r, http.StatusNoContent, nil, err)
 }
 
 // writeResult writes v with status, 404 for device.ErrNotFound, or 500 for other errors.

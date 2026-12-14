@@ -26,9 +26,10 @@ const testPassword = "correct horse battery"
 
 // testAPI is a contract-checked server on a fresh database.
 type testAPI struct {
-	t   *testing.T
-	srv *httptest.Server
-	db  *sql.DB
+	t        *testing.T
+	srv      *httptest.Server
+	db       *sql.DB
+	presence *fakePresence
 }
 
 func newTestAPI(t *testing.T) *testAPI {
@@ -42,8 +43,9 @@ func newTestAPI(t *testing.T) *testAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box))
-	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d}
+	presence := &fakePresence{online: map[string]bool{}}
+	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), presence)
+	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence}
 }
 
 // client returns an HTTP client with its own cookie jar (one browser).
@@ -278,7 +280,7 @@ func TestSecureCookieOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil))
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil, nil))
 	defer srv.Close()
 
 	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",

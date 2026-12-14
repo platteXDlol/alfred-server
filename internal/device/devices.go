@@ -53,8 +53,7 @@ type Patch struct {
 const deviceColumns = "id, name, type, room_id, last_seen_at"
 
 func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
-	var d Device
-	// TODO(T7): Online comes from the live connections once devices connect.
+	var d Device // Online is live state; the API fills it from the device connections
 	err := row.Scan(&d.ID, &d.Name, &d.Type, &d.RoomID, &d.LastSeenAt)
 	return d, err
 }
