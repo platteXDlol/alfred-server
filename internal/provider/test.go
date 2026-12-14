@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -30,11 +29,6 @@ type TestResult struct {
 	Voices  []string `json:"voices"`
 }
 
-// statusError is a non-2xx answer from the provider.
-type statusError struct{ code int }
-
-func (e statusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }
-
 var errTooLarge = errors.New("too large")
 
 // Test connects to a provider and lists its models and voices.
@@ -45,7 +39,7 @@ func (s *Store) Test(ctx context.Context, id string) (TestResult, error) {
 		return TestResult{}, err
 	}
 	key, err := s.apiKey(ctx, id)
-	if errors.Is(err, errUndecryptable) {
+	if errors.Is(err, ErrKeyUnreadable) {
 		return TestResult{Message: "The stored API key cannot be decrypted (was secret.key replaced?). Please enter the API key again.",
 			Models: []string{}, Voices: []string{}}, nil
 	}
@@ -55,7 +49,7 @@ func (s *Store) Test(ctx context.Context, id string) (TestResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	c := client{http: s.client, base: p.BaseURL, kind: p.Kind, key: key}
+	c := NewConn(p.Kind, p.BaseURL, key)
 	res := TestResult{Models: []string{}, Voices: []string{}}
 	if p.Kind == Anthropic {
 		res.Models, err = c.anthropicModels(ctx)
@@ -75,16 +69,16 @@ func (s *Store) Test(ctx context.Context, id string) (TestResult, error) {
 
 // explain turns a discovery error into a message for the owner.
 func (s *Store) explain(err error) string {
-	var se statusError
+	se, isStatus := errors.AsType[*StatusError](err)
 	var ue *url.Error
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Sprintf("No answer within %s.", s.timeout)
-	case errors.As(err, &se) && (se.code == http.StatusUnauthorized || se.code == http.StatusForbidden):
+	case isStatus && (se.Code == http.StatusUnauthorized || se.Code == http.StatusForbidden):
 		return fmt.Sprintf("The provider rejected the API key (%s).", se)
-	case errors.As(err, &se) && se.code == http.StatusNotFound:
+	case isStatus && se.Code == http.StatusNotFound:
 		return "No model list found (HTTP 404). Check the base URL."
-	case errors.As(err, &se):
+	case isStatus:
 		return fmt.Sprintf("The provider answered %s.", se)
 	case errors.Is(err, errTooLarge):
 		return "The provider's answer is too large."
@@ -99,37 +93,13 @@ func (s *Store) explain(err error) string {
 
 var errTooManyModels = errors.New("too many models")
 
-// client talks to one provider.
-type client struct {
-	http *http.Client
-	base string
-	kind Kind
-	key  string
-}
-
 // getJSON GETs path (e.g. "/v1/models?limit=100") and decodes the JSON answer into v.
-func (c client) getJSON(ctx context.Context, path string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint(c.base, path), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	if c.kind == Anthropic {
-		req.Header.Set("anthropic-version", "2023-06-01")
-		if c.key != "" {
-			req.Header.Set("x-api-key", c.key)
-		}
-	} else if c.key != "" {
-		req.Header.Set("Authorization", "Bearer "+c.key)
-	}
-	res, err := c.http.Do(req)
+func (c Conn) getJSON(ctx context.Context, path string, v any) error {
+	res, err := c.Do(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return statusError{res.StatusCode}
-	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil {
 		return err
@@ -148,7 +118,7 @@ type modelList struct {
 	LastID  string `json:"last_id"`
 }
 
-func (c client) openAIModels(ctx context.Context) ([]string, error) {
+func (c Conn) openAIModels(ctx context.Context) ([]string, error) {
 	var list modelList
 	if err := c.getJSON(ctx, "/v1/models", &list); err != nil {
 		return nil, err
@@ -156,7 +126,7 @@ func (c client) openAIModels(ctx context.Context) ([]string, error) {
 	return addModels(nil, list)
 }
 
-func (c client) anthropicModels(ctx context.Context) ([]string, error) {
+func (c Conn) anthropicModels(ctx context.Context) ([]string, error) {
 	var models []string
 	after := ""
 	for range maxPages {
@@ -202,7 +172,7 @@ func addModels(models []string, list modelList) ([]string, error) {
 // voices asks the audio.cpp/Kokoro/Speaches extension GET /v1/audio/voices, first
 // without and then per model (audio.cpp lists voices per model). Providers without
 // the endpoint have no voices; voice errors never fail the test.
-func (c client) voices(ctx context.Context, models []string) []string {
+func (c Conn) voices(ctx context.Context, models []string) []string {
 	voices := []string{}
 	if !c.addVoices(ctx, "/v1/audio/voices", &voices) {
 		return voices
@@ -215,7 +185,7 @@ func (c client) voices(ctx context.Context, models []string) []string {
 
 // addVoices appends the voice ids at path to voices and reports whether the call worked.
 // Voices may be strings or objects with an id.
-func (c client) addVoices(ctx context.Context, path string, voices *[]string) bool {
+func (c Conn) addVoices(ctx context.Context, path string, voices *[]string) bool {
 	var list struct {
 		Voices []json.RawMessage `json:"voices"`
 	}
@@ -236,12 +206,4 @@ func (c client) addVoices(ctx context.Context, path string, voices *[]string) bo
 		}
 	}
 	return true
-}
-
-// endpoint joins base and path; a base ending in /v1 does not get a second /v1.
-func endpoint(base, path string) string {
-	if strings.HasSuffix(base, "/v1") {
-		return base + strings.TrimPrefix(path, "/v1")
-	}
-	return base + path
 }

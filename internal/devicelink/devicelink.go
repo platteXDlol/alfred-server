@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/turn"
 	"github.com/platteXDlol/alfred-server/internal/wyoming"
 )
 
@@ -28,22 +29,26 @@ type Devices interface {
 type Server struct {
 	devices       Devices
 	assistantName func(context.Context) (string, error)
+	models        func(context.Context) (turn.Models, error) // loaded per turn, so settings apply at once
 	protocol      string
 
 	maxFrame     int
 	helloTimeout time.Duration
 	writeTimeout time.Duration
 	slots        chan struct{} // one per open connection, so a flood cannot exhaust memory
+	maxRecording time.Duration // of one utterance; push-to-talk questions are short
 
 	mu    sync.Mutex
 	conns map[string]*conn // by device id, after welcome
 	wg    sync.WaitGroup
 }
 
-// New returns a Server speaking protocol (e.g. "0.1.0"). assistantName is read for each welcome.
-func New(devices Devices, assistantName func(context.Context) (string, error), protocol string) *Server {
+// New returns a Server speaking protocol (e.g. "0.1.0"). assistantName is read for each
+// welcome, models for each voice turn.
+func New(devices Devices, assistantName func(context.Context) (string, error), models func(context.Context) (turn.Models, error), protocol string) *Server {
 	return &Server{
-		devices: devices, assistantName: assistantName, protocol: protocol,
+		devices: devices, assistantName: assistantName, models: models, protocol: protocol,
+		maxRecording: time.Minute,
 		maxFrame:     1 << 20, // audio chunks are ~3 KB; 1 MiB leaves room, bounds memory per client
 		helloTimeout: 5 * time.Second,
 		writeTimeout: 10 * time.Second,
@@ -64,6 +69,10 @@ func (c *conn) send(typ string, data any) error {
 	if err != nil {
 		return err
 	}
+	return c.write(ev)
+}
+
+func (c *conn) write(ev wyoming.Event) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_ = c.nc.SetWriteDeadline(time.Now().Add(c.writeTimeout))
@@ -126,12 +135,15 @@ func (s *Server) handle(ctx context.Context, c *conn) {
 	defer s.goodbye(c, deviceID)
 
 	_ = c.nc.SetReadDeadline(time.Time{}) // idle devices stay; TCP keepalive finds dead peers
+	se := &session{s: s, c: c, deviceID: deviceID}
+	defer se.stopTurn() // a device that leaves cancels its turn
 	for {
-		if _, err := r.Read(); err != nil {
+		ev, err := r.Read()
+		if err != nil {
 			s.readFailed(c, err)
 			return
 		}
-		// T8 handles voice turns; until then every other event is ignored (PROTOCOL.md 2).
+		se.event(ctx, ev)
 	}
 }
 
