@@ -1,0 +1,252 @@
+// Package settings stores the assistant settings: name, form of address, model
+// choices, Home Assistant and web search (contract: Settings).
+package settings
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/platteXDlol/alfred-server/internal/secretbox"
+)
+
+// Role is a job Alfred needs a model for (contract: ModelSettings keys).
+type Role string
+
+const (
+	SpeechToText Role = "speechToText"
+	TextToSpeech Role = "textToSpeech"
+	FastModel    Role = "fastModel"
+	FullModel    Role = "fullModel"
+)
+
+// Roles lists every role in display order.
+var Roles = []Role{SpeechToText, TextToSpeech, FastModel, FullModel}
+
+// ModelRef is the provider and model chosen for a role; Voice is only for text to speech.
+type ModelRef struct {
+	ProviderID string `json:"providerId"`
+	Model      string `json:"model"`
+	Voice      string `json:"voice,omitempty"`
+}
+
+// Models holds the choice per role; nil means not set.
+type Models struct {
+	SpeechToText *ModelRef `json:"speechToText"`
+	TextToSpeech *ModelRef `json:"textToSpeech"`
+	FastModel    *ModelRef `json:"fastModel"`
+	FullModel    *ModelRef `json:"fullModel"`
+}
+
+func (m *Models) slot(r Role) **ModelRef {
+	switch r {
+	case SpeechToText:
+		return &m.SpeechToText
+	case TextToSpeech:
+		return &m.TextToSpeech
+	case FastModel:
+		return &m.FastModel
+	default:
+		return &m.FullModel
+	}
+}
+
+// Settings is what the API returns; secrets only appear as Has… flags.
+type Settings struct {
+	AssistantName string `json:"assistantName"`
+	FormOfAddress string `json:"formOfAddress"`
+	Models        Models `json:"models"`
+	HomeAssistant struct {
+		URL      *string `json:"url"`
+		HasToken bool    `json:"hasToken"`
+	} `json:"homeAssistant"`
+	Search struct {
+		Kind      *string `json:"kind"`
+		URL       *string `json:"url"`
+		HasAPIKey bool    `json:"hasApiKey"`
+	} `json:"search"`
+}
+
+// Field is a nullable value in a patch: Set=false keeps it, Value=nil clears it.
+type Field struct {
+	Set   bool
+	Value *string
+}
+
+// Patch changes settings; nil pointers and unset fields stay. A role present in
+// Models is replaced (nil clears it). An empty secret removes it.
+type Patch struct {
+	AssistantName *string
+	FormOfAddress *string
+	Models        map[Role]*ModelRef
+	HAURL         Field
+	HAToken       Field
+	SearchKind    Field
+	SearchURL     Field
+	SearchAPIKey  Field
+}
+
+// UnknownProviderError lists the roles whose provider does not exist.
+type UnknownProviderError struct{ Roles []Role }
+
+func (e *UnknownProviderError) Error() string {
+	return fmt.Sprintf("no such provider for %v", e.Roles)
+}
+
+// Secrets are bound to their field (secretbox associated data), so ciphertexts cannot be swapped.
+const (
+	haTokenOwner   = "settings.homeAssistant.token"
+	searchKeyOwner = "settings.search.apiKey"
+)
+
+// Store keeps the settings in the database, secrets sealed with box.
+type Store struct {
+	db  *sql.DB
+	box *secretbox.Box
+}
+
+// NewStore returns a Store.
+func NewStore(db *sql.DB, box *secretbox.Box) *Store { return &Store{db: db, box: box} }
+
+// Get returns the current settings.
+func (s *Store) Get(ctx context.Context) (Settings, error) { return get(ctx, s.db) }
+
+type querier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func get(ctx context.Context, q querier) (Settings, error) {
+	var st Settings
+	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address,
+		ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL
+		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress,
+		&st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey)
+	if err != nil {
+		return Settings{}, fmt.Errorf("read settings: %w", err)
+	}
+	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice FROM model_choice")
+	if err != nil {
+		return Settings{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var role Role
+		var ref ModelRef
+		var voice sql.NullString
+		if err := rows.Scan(&role, &ref.ProviderID, &ref.Model, &voice); err != nil {
+			return Settings{}, err
+		}
+		ref.Voice = voice.String
+		*st.Models.slot(role) = &ref
+	}
+	return st, rows.Err()
+}
+
+// Update applies p in one transaction and returns the new settings. If a model
+// points to a missing provider, nothing changes and *UnknownProviderError is returned.
+func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
+	haToken, err := s.seal(p.HAToken, haTokenOwner)
+	if err != nil {
+		return Settings{}, err
+	}
+	searchKey, err := s.seal(p.SearchAPIKey, searchKeyOwner)
+	if err != nil {
+		return Settings{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Settings{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := setModels(ctx, tx, p.Models); err != nil {
+		return Settings{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE settings SET
+		assistant_name = COALESCE(?, assistant_name),
+		form_of_address = COALESCE(?, form_of_address),
+		ha_url = CASE WHEN ? THEN ? ELSE ha_url END,
+		ha_token_enc = CASE WHEN ? THEN ? ELSE ha_token_enc END,
+		search_kind = CASE WHEN ? THEN ? ELSE search_kind END,
+		search_url = CASE WHEN ? THEN ? ELSE search_url END,
+		search_api_key_enc = CASE WHEN ? THEN ? ELSE search_api_key_enc END,
+		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+		p.AssistantName, p.FormOfAddress,
+		p.HAURL.Set, p.HAURL.Value,
+		p.HAToken.Set, haToken,
+		p.SearchKind.Set, p.SearchKind.Value,
+		p.SearchURL.Set, p.SearchURL.Value,
+		p.SearchAPIKey.Set, searchKey); err != nil {
+		return Settings{}, fmt.Errorf("update settings: %w", err)
+	}
+	st, err := get(ctx, tx)
+	if err != nil {
+		return Settings{}, err
+	}
+	return st, tx.Commit()
+}
+
+func setModels(ctx context.Context, tx *sql.Tx, models map[Role]*ModelRef) error {
+	unknown := &UnknownProviderError{}
+	for _, role := range Roles {
+		ref, ok := models[role]
+		switch {
+		case !ok:
+			continue
+		case ref == nil:
+			if _, err := tx.ExecContext(ctx, "DELETE FROM model_choice WHERE role = ?", role); err != nil {
+				return err
+			}
+			continue
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM provider WHERE id = ?)", ref.ProviderID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			unknown.Roles = append(unknown.Roles, role)
+			continue
+		}
+		voice := sql.NullString{String: ref.Voice, Valid: ref.Voice != ""}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO model_choice (role, provider_id, model, voice) VALUES (?, ?, ?, ?)
+			ON CONFLICT (role) DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model, voice = excluded.voice`,
+			role, ref.ProviderID, ref.Model, voice); err != nil {
+			return fmt.Errorf("set %s: %w", role, err)
+		}
+	}
+	if len(unknown.Roles) > 0 {
+		return unknown
+	}
+	return nil
+}
+
+// UsedBy returns the roles that use the provider, in display order.
+func (s *Store) UsedBy(ctx context.Context, providerID string) ([]Role, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT role FROM model_choice WHERE provider_id = ?", providerID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var used []Role
+	for rows.Next() {
+		var r Role
+		if err := rows.Scan(&r); err != nil {
+			return nil, err
+		}
+		used = append(used, r)
+	}
+	slices.SortFunc(used, func(a, b Role) int { return slices.Index(Roles, a) - slices.Index(Roles, b) })
+	return used, rows.Err()
+}
+
+// seal encrypts a secret field for owner; an unset field stays nil (unused),
+// a null or empty value becomes SQL NULL (removed).
+func (s *Store) seal(f Field, owner string) (any, error) {
+	if !f.Set || f.Value == nil || strings.TrimSpace(*f.Value) == "" {
+		return nil, nil
+	}
+	return s.box.Seal(*f.Value, owner)
+}
