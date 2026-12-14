@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
+	"github.com/platteXDlol/alfred-server/internal/configured"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/devicelink"
@@ -22,6 +23,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 	"github.com/platteXDlol/alfred-server/internal/secretkey"
 	"github.com/platteXDlol/alfred-server/internal/settings"
+	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -77,10 +79,13 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	devices := device.NewStore(database)
+	providers := provider.NewStore(database, box)
 	settingsStore := settings.NewStore(database, box)
 	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
 		st, err := settingsStore.Get(ctx)
 		return st.AssistantName, err
+	}, func(ctx context.Context) (turn.Models, error) {
+		return configured.Load(ctx, settingsStore, providers)
 	}, httpapi.ProtocolVersion)
 
 	wyAddr := wyomingAddr(os.Getenv)
@@ -103,7 +108,7 @@ func run(ctx context.Context) error {
 		cancel()
 		linkErr <- err
 	}()
-	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), devices, settingsStore, link))
+	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, link))
 	cancel()
 	return errors.Join(httpErr, <-linkErr)
 }
