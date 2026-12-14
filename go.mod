@@ -3,6 +3,7 @@ module github.com/platteXDlol/alfred-server
 go 1.27
 
 require (
+	github.com/coder/websocket v1.8.16
 	github.com/getkin/kin-openapi v0.154.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/term v0.49.0

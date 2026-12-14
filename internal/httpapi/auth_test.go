@@ -30,6 +30,7 @@ type testAPI struct {
 	srv      *httptest.Server
 	db       *sql.DB
 	presence *fakePresence
+	handler  http.Handler // without contract checks, for the WebSocket upgrade
 }
 
 func newTestAPI(t *testing.T) *testAPI {
@@ -45,7 +46,7 @@ func newTestAPI(t *testing.T) *testAPI {
 	}
 	presence := &fakePresence{online: map[string]bool{}}
 	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), presence)
-	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence}
+	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence, handler: h}
 }
 
 // client returns an HTTP client with its own cookie jar (one browser).
