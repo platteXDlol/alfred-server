@@ -69,6 +69,8 @@ Deps: T6, protocol P2.
 **T8 Voice turn v1** – `feat/voice-turn`
 audio → STT → full LLM (streaming) → TTS (streaming) back to the device, plus `alfred-state` / `alfred-text`.
 Small packages, no god file. Tested end-to-end with fake providers.
+Decided: sentence-by-sentence TTS, no history, barge-in included, provider errors → `error` + idle,
+models read from the settings per turn; packages `audio`, `speech`, `llm`, `turn`, `configured`.
 - Given fake providers, when a device sends a turn, then it receives TTS audio and state events in order.
 Deps: T5, T7.
 
