@@ -75,6 +75,9 @@ Deps: T8, protocol P3.
 
 **T10 Settings** – `feat/settings`
 `/settings` per contract (assistant name, form of address, model choices, Home Assistant, search; secrets write-only).
+Decided: tables `settings` + `model_choice` (FK to provider, ON DELETE RESTRICT); default form of address empty;
+dotted field error keys; provider must exist and model must not be empty (no provider call);
+`DELETE /providers/{id}` answers 409 `provider_in_use` while a job uses it.
 Deps: T5.
 
 **T11 Home Assistant connection** – `feat/home-assistant`

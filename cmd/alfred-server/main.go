@@ -20,6 +20,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 	"github.com/platteXDlol/alfred-server/internal/secretkey"
+	"github.com/platteXDlol/alfred-server/internal/settings"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -75,7 +76,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), device.NewStore(database)))
+	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), device.NewStore(database), settings.NewStore(database, box)))
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".
