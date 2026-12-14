@@ -130,3 +130,20 @@ func (s *Store) UpdateDevice(ctx context.Context, deviceID string, patch Patch) 
 func (s *Store) RevokeDevice(ctx context.Context, deviceID string) error {
 	return affected(s.db.ExecContext(ctx, "DELETE FROM device WHERE id = ?", deviceID))
 }
+
+// DeviceByToken returns the device a token belongs to, or ErrNotFound (unknown or revoked).
+func (s *Store) DeviceByToken(ctx context.Context, token string) (Device, error) {
+	sum := sha256.Sum256([]byte(token))
+	d, err := scanDevice(s.db.QueryRowContext(ctx, "SELECT "+deviceColumns+" FROM device WHERE token_hash = ?", hex.EncodeToString(sum[:])))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Device{}, ErrNotFound
+	}
+	return d, err
+}
+
+// Seen sets the device's lastSeenAt to now; a revoked device is ignored.
+func (s *Store) Seen(ctx context.Context, deviceID string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE device SET last_seen_at = ? WHERE id = ?",
+		s.now().UTC().Format("2006-01-02T15:04:05.000Z"), deviceID)
+	return err
+}

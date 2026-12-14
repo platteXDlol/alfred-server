@@ -172,3 +172,36 @@ func TestValidType(t *testing.T) {
 		t.Error("ValidType accepted an unknown type")
 	}
 }
+
+func TestDeviceByTokenAndSeen(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	now := clock(s)
+	d, token := pair(t, s, s.NewPairingCode().Code)
+
+	got, err := s.DeviceByToken(ctx, token)
+	if err != nil || got.ID != d.ID {
+		t.Fatalf("DeviceByToken = %+v, %v", got, err)
+	}
+	for _, bad := range []string{"", "wrong", token + "x"} {
+		if _, err := s.DeviceByToken(ctx, bad); !errors.Is(err, ErrNotFound) {
+			t.Errorf("DeviceByToken(%q) = %v, want ErrNotFound", bad, err)
+		}
+	}
+
+	*now = now.Add(90 * time.Second)
+	if err := s.Seen(ctx, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.device(ctx, d.ID); got.LastSeenAt == nil || *got.LastSeenAt != "2026-12-11T10:01:30.000Z" {
+		t.Fatalf("lastSeenAt = %v", got.LastSeenAt)
+	}
+
+	// A revoked device's token stops working.
+	if err := s.RevokeDevice(ctx, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeviceByToken(ctx, token); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked token: err = %v", err)
+	}
+}
