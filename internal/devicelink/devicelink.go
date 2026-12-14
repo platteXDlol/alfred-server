@@ -174,9 +174,10 @@ func (s *Server) hello(ctx context.Context, c *conn, ev wyoming.Event) (string, 
 	if old != nil {
 		_ = old.nc.Close() // a reconnecting device must not be locked out by its own dead socket
 	}
+	// Before the welcome, so the dashboard never shows a connected device as never seen.
+	s.seen(d.ID)
 	// A failed send is not checked: the read loop then fails and goodbye unregisters.
 	_ = c.send("alfred-welcome", map[string]string{"deviceId": d.ID, "protocol": s.protocol, "assistantName": name})
-	s.seen(d.ID)
 	slog.Info("device connected", "device", d.ID, "remote", c.nc.RemoteAddr().String())
 	return d.ID, true
 }

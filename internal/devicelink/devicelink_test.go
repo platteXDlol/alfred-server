@@ -172,6 +172,9 @@ func TestHelloWelcomeAndOnline(t *testing.T) {
 	if id := c.welcome(); id != "dev_desk" {
 		t.Fatalf("deviceId = %q", id)
 	}
+	if n := h.devices.seenCount("dev_desk"); n != 1 {
+		t.Fatalf("Seen called %d times before the welcome arrived, want 1", n)
+	}
 	if !h.srv.Online("dev_desk") || h.srv.Online("dev_phone") {
 		t.Fatal("online state wrong after welcome")
 	}
