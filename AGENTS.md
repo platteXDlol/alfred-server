@@ -70,6 +70,7 @@ Release (manual, from a machine in the LAN, owner only): tag `vX.Y.Z` on `main`,
 
 Configuration (env):
 - `ALFRED_HTTP_ADDR` – HTTP listen address, default `:8080`.
+- `ALFRED_WYOMING_ADDR` – device listen address (Wyoming TCP, PROTOCOL.md), default `:10700`.
 - `ALFRED_DATA_DIR` – data directory, default `data`; `/data` in the image. Holds `alfred.db` and
   `secret.key` (encrypts stored secrets, created once). Back up both together: without the key,
   stored secrets cannot be read.

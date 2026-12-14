@@ -23,6 +23,19 @@ func TestHTTPAddr(t *testing.T) {
 	}
 }
 
+func TestWyomingAddr(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+
+	if got := wyomingAddr(getenv); got != ":10700" {
+		t.Errorf("default = %q, want :10700", got)
+	}
+	env["ALFRED_WYOMING_ADDR"] = "127.0.0.1:10701"
+	if got := wyomingAddr(getenv); got != "127.0.0.1:10701" {
+		t.Errorf("override = %q, want 127.0.0.1:10701", got)
+	}
+}
+
 func TestDataDir(t *testing.T) {
 	env := map[string]string{}
 	getenv := func(k string) string { return env[k] }
@@ -43,7 +56,7 @@ func TestServeStopsCleanlyWhenContextEnds(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, httpapi.NewHandler("test", nil, nil, nil, nil)) }()
+	go func() { done <- serve(ctx, ln, httpapi.NewHandler("test", nil, nil, nil, nil, nil)) }()
 
 	res, err := http.Get("http://" + ln.Addr().String() + "/api/v1/health")
 	if err != nil {

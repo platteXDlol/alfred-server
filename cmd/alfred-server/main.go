@@ -16,6 +16,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/devicelink"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
@@ -75,8 +76,44 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "dataDir", dir)
-	return serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), device.NewStore(database), settings.NewStore(database, box)))
+	devices := device.NewStore(database)
+	settingsStore := settings.NewStore(database, box)
+	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
+		st, err := settingsStore.Get(ctx)
+		return st.AssistantName, err
+	}, httpapi.ProtocolVersion)
+
+	wyAddr := wyomingAddr(os.Getenv)
+	// Idle devices keep their connection for hours; keepalive probes find peers that vanished
+	// (30 s idle, then 3 probes 10 s apart: a dead device is dropped after about a minute).
+	lc := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3}}
+	wyLn, err := lc.Listen(ctx, "tcp", wyAddr)
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("listen on %s: %w", wyAddr, err)
+	}
+	slog.Info("alfred-server started", "version", version, "addr", ln.Addr().String(), "wyomingAddr", wyLn.Addr().String(), "dataDir", dir)
+
+	// If either listener fails, the other stops too.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	linkErr := make(chan error, 1)
+	go func() {
+		err := link.Serve(ctx, wyLn)
+		cancel()
+		linkErr <- err
+	}()
+	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), provider.NewStore(database, box), devices, settingsStore, link))
+	cancel()
+	return errors.Join(httpErr, <-linkErr)
+}
+
+// wyomingAddr returns the device (Wyoming TCP) listen address from ALFRED_WYOMING_ADDR, default ":10700".
+func wyomingAddr(getenv func(string) string) string {
+	if addr := getenv("ALFRED_WYOMING_ADDR"); addr != "" {
+		return addr
+	}
+	return ":10700"
 }
 
 // dataDir returns the directory for the database and other data from ALFRED_DATA_DIR, default "data".

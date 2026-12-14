@@ -116,3 +116,35 @@ func TestDevicesNeedSession(t *testing.T) {
 		expect(t, a.do(a.client(), method, path, ""), http.StatusUnauthorized, "unauthorized")
 	}
 }
+
+// fakePresence stands in for the live device connections (devicelink).
+type fakePresence struct {
+	online       map[string]bool
+	disconnected []string
+}
+
+func (p *fakePresence) Online(id string) bool { return p.online[id] }
+func (p *fakePresence) Disconnect(id string)  { p.disconnected = append(p.disconnected, id) }
+
+func TestDeviceOnlineAndRevokeDisconnects(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.loggedIn()
+	id := a.pairDevice(c).body["device"].(map[string]any)["id"].(string)
+	a.presence.online[id] = true
+
+	if r := a.do(c, "GET", "/devices", ""); r.list[0].(map[string]any)["online"] != true {
+		t.Fatalf("devices = %v, want online", r.list)
+	}
+	if r := a.do(c, "PATCH", "/devices/"+id, `{"name":"Desk PC"}`); r.body["online"] != true {
+		t.Fatalf("patched = %v, want online", r.body)
+	}
+
+	expect(t, a.do(c, "DELETE", "/devices/dev_unknown", ""), http.StatusNotFound, "not_found")
+	if len(a.presence.disconnected) != 0 {
+		t.Fatalf("disconnected %v for an unknown device", a.presence.disconnected)
+	}
+	expect(t, a.do(c, "DELETE", "/devices/"+id, ""), http.StatusNoContent, "")
+	if fmt.Sprint(a.presence.disconnected) != "["+id+"]" {
+		t.Fatalf("disconnected = %v, want [%s]", a.presence.disconnected, id)
+	}
+}
