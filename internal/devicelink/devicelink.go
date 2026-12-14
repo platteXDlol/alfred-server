@@ -1,5 +1,6 @@
-// Package devicelink accepts device connections over Wyoming TCP (PROTOCOL.md 1–4):
-// alfred-hello / alfred-welcome, version and token check, and which devices are online.
+// Package devicelink accepts device connections over Wyoming TCP and the browser's voice
+// WebSocket (PROTOCOL.md 1–4): alfred-hello / alfred-welcome, version and token check,
+// and which devices are online.
 package devicelink
 
 import (
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/id"
 	"github.com/platteXDlol/alfred-server/internal/turn"
 	"github.com/platteXDlol/alfred-server/internal/wyoming"
 )
@@ -61,6 +63,7 @@ func New(devices Devices, assistantName func(context.Context) (string, error), m
 type conn struct {
 	nc           net.Conn
 	writeTimeout time.Duration
+	browser      bool // owner's dashboard: authenticated by session, not by device token
 	mu           sync.Mutex
 }
 
@@ -103,19 +106,39 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			return err
 		}
 		c := &conn{nc: nc, writeTimeout: s.writeTimeout}
-		select {
-		case s.slots <- struct{}{}:
-		default:
-			c.fail("too_many_connections", "The server has too many open connections. Try again later.")
+		if !s.takeSlot(c) {
 			continue
 		}
-		s.wg.Go(func() {
-			defer func() { <-s.slots }()
-			stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
-			defer stop()
-			s.handle(ctx, c)
-		})
+		s.wg.Go(func() { s.run(ctx, c) })
 	}
+}
+
+// ServeBrowser speaks the device protocol on the dashboard's voice WebSocket (PROTOCOL.md 1.1)
+// until the connection ends. The caller has checked the owner's session and closes the
+// socket when it ends; when ctx ends (shutdown) the connection is closed.
+func (s *Server) ServeBrowser(ctx context.Context, nc net.Conn) {
+	c := &conn{nc: nc, writeTimeout: s.writeTimeout, browser: true}
+	if s.takeSlot(c) {
+		s.run(ctx, c)
+	}
+}
+
+// takeSlot reserves room for c, or refuses it when the server is full.
+func (s *Server) takeSlot(c *conn) bool {
+	select {
+	case s.slots <- struct{}{}:
+		return true
+	default:
+		c.fail("too_many_connections", "The server has too many open connections. Try again later.")
+		return false
+	}
+}
+
+func (s *Server) run(ctx context.Context, c *conn) {
+	defer func() { <-s.slots }()
+	stop := context.AfterFunc(ctx, func() { _ = c.nc.Close() })
+	defer stop()
+	s.handle(ctx, c)
 }
 
 func (s *Server) handle(ctx context.Context, c *conn) {
@@ -166,6 +189,9 @@ func (s *Server) hello(ctx context.Context, c *conn, ev wyoming.Event) (string, 
 		c.fail("unsupported_protocol", fmt.Sprintf("The server speaks protocol %s; this device speaks %q.", s.protocol, hello.Protocol))
 		return "", false
 	}
+	if c.browser {
+		return s.browserHello(ctx, c) // a token sent here is ignored (PROTOCOL.md 1.1)
+	}
 	d, err := s.devices.DeviceByToken(ctx, hello.Token)
 	if errors.Is(err, device.ErrNotFound) {
 		c.fail("unauthorized", "Unknown or revoked token. Pair the device again.")
@@ -194,7 +220,24 @@ func (s *Server) hello(ctx context.Context, c *conn, ev wyoming.Event) (string, 
 	return d.ID, true
 }
 
+// browserHello welcomes the dashboard with a temporary id; browsers are not devices,
+// so they are neither listed nor online nor seen.
+func (s *Server) browserHello(ctx context.Context, c *conn) (string, bool) {
+	name, err := s.assistantName(ctx)
+	if err != nil {
+		slog.Error("browser hello failed", "err", err)
+		c.fail("internal", "Something went wrong on the server.")
+		return "", false
+	}
+	browserID := id.New("brw")
+	_ = c.send("alfred-welcome", map[string]string{"deviceId": browserID, "protocol": s.protocol, "assistantName": name})
+	return browserID, true
+}
+
 func (s *Server) goodbye(c *conn, deviceID string) {
+	if c.browser {
+		return
+	}
 	s.mu.Lock()
 	if s.conns[deviceID] == c {
 		delete(s.conns, deviceID)

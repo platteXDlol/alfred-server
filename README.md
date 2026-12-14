@@ -5,7 +5,7 @@ Home Assistant, web search, memory that follows up on your life, study help, and
 visible control of your desktop and phone. Devices (browser, desktop, phone, Pepper's ghost
 hologram, ESP32 satellites) are optional add-ons that connect to this server.
 
-Status: **M1a in progress** – health, first-time setup, owner login, AI providers, rooms and device pairing, settings, device connections (Wyoming TCP on port 10700) and voice turns (speech → answer → speech, using the models chosen in Settings). See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
+Status: **M1a in progress** – health, first-time setup, owner login, AI providers, rooms and device pairing, settings, device connections (Wyoming TCP on port 10700, the dashboard over the WebSocket `/api/v1/voice`) and voice turns (speech → answer → speech, using the models chosen in Settings). See [docs/SPEC.md](docs/SPEC.md) and [docs/TICKETS.md](docs/TICKETS.md).
 
 ## Run
 
@@ -14,6 +14,9 @@ docker compose up --build        # http://localhost:8080/api/v1/health, devices 
 ```
 
 Data (SQLite database and `secret.key`) lives in the `alfred-data` volume at `/data`; back up that volume.
+Behind a reverse proxy (Traefik, Caddy): pass the original `Host` header through (their default) and allow
+WebSocket upgrades; the voice WebSocket only accepts an `Origin` equal to that host.
+
 Forgot the password? `docker compose exec alfred-server /alfred-server reset-password`.
 
 Development: Go 1.27 and golangci-lint v2, then `make check`.

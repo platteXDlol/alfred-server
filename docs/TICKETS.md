@@ -76,6 +76,8 @@ Deps: T5, T7.
 
 **T9 Browser transport** – `feat/browser-transport`
 Wyoming over WebSocket for dashboard push-to-talk, per protocol P3.
+Decided: `coder/websocket`; logout/password change close the socket at once (auth `SessionContext`, close 1000);
+`Origin` must equal `Host`; temporary `brw_…` id, shared connection limit.
 Deps: T8, protocol P3.
 
 **T10 Settings** – `feat/settings`

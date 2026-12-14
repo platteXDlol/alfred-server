@@ -2,9 +2,11 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
@@ -32,6 +34,8 @@ type server struct {
 type Presence interface {
 	Online(deviceID string) bool
 	Disconnect(deviceID string) // closes the device's connection, e.g. after revoking it
+	// ServeBrowser speaks the device protocol on the voice WebSocket until it ends or ctx ends.
+	ServeBrowser(ctx context.Context, nc net.Conn)
 }
 
 // NewHandler returns the router for all /api/v1 endpoints.
@@ -67,6 +71,7 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("DELETE /api/v1/devices/{id}", a.revokeDevice)
 	private("GET /api/v1/settings", a.getSettings)
 	private("PATCH /api/v1/settings", a.updateSettings)
+	private("GET /api/v1/voice", a.voice)
 	return mux
 }
 

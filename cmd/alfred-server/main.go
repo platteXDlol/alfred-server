@@ -144,6 +144,8 @@ func serve(ctx context.Context, ln net.Listener, h http.Handler) error {
 		// No Read/WriteTimeout: they would cut streaming responses and the voice WebSocket.
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		// Shutdown skips hijacked connections; deriving requests from ctx closes voice sockets too.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
