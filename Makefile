@@ -2,7 +2,7 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 # Image target for `make release` (Zot in the LAN).
-IMAGE ?= zot.homelab/alfred/alfred-server
+IMAGE ?= zot.lab.homelab/alfred/alfred-server
 # Source of the pinned contract (api/openapi.yaml); its info.version is the pinned version.
 PROTOCOL_URL := https://raw.githubusercontent.com/platteXDlol/alfred-protocol
 
