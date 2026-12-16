@@ -23,9 +23,9 @@ Development: Go 1.27 and golangci-lint v2, then `make check`.
 
 ## Release (manual)
 
-Images go to the owner's Zot registry in the LAN (`zot.homelab`, HTTPS with the homelab CA).
+Images go to the owner's Zot registry in the LAN (`zot.lab.homelab`, HTTPS with the homelab CA).
 One-time setup on the release machine: put the homelab root CA at
-`/etc/docker/certs.d/zot.homelab/ca.crt` (no Docker restart needed), then `docker login zot.homelab`.
+`/etc/docker/certs.d/zot.lab.homelab/ca.crt` (no Docker restart needed; the root CA is `ansible/files/pki/homelab-root-ca.crt` in Homelab-Corporation), then `docker login zot.lab.homelab`.
 
 ```sh
 git checkout main && git pull
