@@ -90,18 +90,25 @@ Deps: T5.
 **T11 Home Assistant connection** – `feat/home-assistant`
 MCP client to the Home Assistant MCP server + `/settings/home-assistant/test`.
 Q: Go MCP library (official `modelcontextprotocol/go-sdk` recommended).
+Decided: `modelcontextprotocol/go-sdk` (Streamable HTTP to HA's `/api/mcp`, long-lived token); HA time limit
+3 s inside a voice turn, 10 s for the dashboard test button (like the provider test).
 - Given HA is down, when Alfred needs it, then he says so within the time limit instead of hanging.
 Deps: T10.
 
 **T12 Fast path 1: Home Assistant intents** – `feat/fast-path-ha-intents`
 Transcript goes first to Home Assistant's own intent handling; if HA handles it, answer briefly and stop.
 Q: HA conversation API via REST vs. via MCP.
+Decided: REST `POST /api/conversation/process` with `agent_id: conversation.home_assistant` (built-in intents
+only, HA never forwards to its own LLM); `action_done` / `query_answer` → speak HA's reply, `error`
+(e.g. `no_intent_match`) → continue with fast path 2.
 - Given fakes, then intent + HA call + reply start < 300 ms server time; unhandled text continues.
 Deps: T8, T11.
 
 **T13 Fast path 2: small model** – `feat/fast-path-model`
 Unhandled short commands go to the configured fast model with HA tools; questions go to the full model.
 Q: how to decide "command vs. question" (rule vs. fast model classifies).
+Decided: no separate classifier – the fast model gets the HA tools plus a `hand_to_full_model` tool;
+it acts itself or hands the text to the full model (one model call).
 Deps: T12.
 
 **T14 Web search + filler** – `feat/web-search`
@@ -128,6 +135,9 @@ Deps: T8.
 **T18 Release image + quick install** – `docs/quick-install`
 CI publishes the image (with the `alfred-web` build inside); `compose.image.yml`; quick-install
 guide (< 30 min to first answer). Q: how the web build gets into the image (release artifact vs. build stage).
+Decided: build stage in the server Dockerfile clones `alfred-web` at a pinned tag (`ARG WEB_VERSION`) and runs
+`pnpm build`; the Go server serves the files (one container, one port, same origin); a GitHub Action pushes
+`ghcr.io/plattexdlol/alfred-server` on a version tag, `make release` to Zot stays for the homelab.
 Deps: T1–T17, web W1.
 
 ## Custom voices (added 2026-12-13)
@@ -139,6 +149,9 @@ TTS request as `voice_ref` (base64 WAV) + `reference_text` (VoxCPM2 streaming: `
 Template: slowcore `src/runtime/providers.ts` (`agentVoice`), `src/providers/native-audio.ts`, `docs/dashboard.md`.
 Q: audio conversion in Go (ffmpeg in the image vs. a pure-Go decoder for a few formats);
 fill an empty reference text with the configured speech to text (slowcore) vs. require it.
+Decided: ffmpeg converts every contract format (WAV/MP3/OGG/FLAC/M4A/WebM) to 24 kHz mono; a static ffmpeg
+binary (pinned `mwader/static-ffmpeg` tag) is copied into the distroless static nonroot image (no shell, T1
+base stays); empty reference text → transcribed with the configured speech to text (already decided in P6).
 - Given a 3 s or 40 s clip, then upload fails with a field error and nothing is stored.
 - Given a custom voice in settings, when Alfred speaks, then the TTS request carries `voice_ref` and `reference_text` (fake provider).
 Deps: T8, T10, protocol P6.
