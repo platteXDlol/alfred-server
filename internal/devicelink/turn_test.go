@@ -119,10 +119,32 @@ func connect(t *testing.T, opts ...func(*Server)) (*harness, *client) {
 	return h, c
 }
 
+// onTurn collects the records the server hands to OnTurn.
+func onTurn(records chan<- string) func(*Server) {
+	return func(s *Server) {
+		s.OnTurn = func(deviceID string, r turn.Record) { records <- deviceID + " " + string(r.Path) + " " + r.Transcript }
+	}
+}
+
+func nextRecord(t *testing.T, records <-chan string) string {
+	t.Helper()
+	select {
+	case r := <-records:
+		return r
+	case <-time.After(2 * time.Second):
+		t.Fatal("no turn record")
+		return ""
+	}
+}
+
 func TestVoiceTurn(t *testing.T) {
 	m := &fakeModels{}
-	_, c := connect(t, withModels(m))
+	records := make(chan string, 4)
+	_, c := connect(t, withModels(m), onTurn(records))
 	c.record(true)
+	if r := nextRecord(t, records); r != "dev_desk full-model Turn on the lights" {
+		t.Errorf("record = %q", r)
+	}
 	got := strings.Join(c.types("state idle"), " ")
 	if got != "state listening state thinking alfred-text state speaking audio-start audio-chunk audio-stop state idle" {
 		t.Fatalf("events = %s", got)
@@ -137,7 +159,8 @@ func TestVoiceTurn(t *testing.T) {
 // Barge-in (PROTOCOL.md 5): a new audio-start stops the answer with audio-stop, then listening.
 func TestBargeIn(t *testing.T) {
 	m := &fakeModels{slowSpeak: true, cancelled: make(chan struct{})}
-	_, c := connect(t, withModels(m))
+	records := make(chan string, 4)
+	_, c := connect(t, withModels(m), onTurn(records))
 	c.record(true)
 	c.types("audio-chunk") // Alfred is speaking
 	c.send("audio-start", mic)
@@ -148,6 +171,10 @@ func TestBargeIn(t *testing.T) {
 	case <-m.cancelled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the running answer was not cancelled")
+	}
+	// The interrupted turn is recorded too.
+	if r := nextRecord(t, records); r != "dev_desk full-model Turn on the lights" {
+		t.Errorf("record = %q", r)
 	}
 	// The new recording is a normal turn.
 	m.slowSpeak = false

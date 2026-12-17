@@ -33,6 +33,9 @@ type Server struct {
 	assistantName func(context.Context) (string, error)
 	models        func(context.Context) (turn.Models, error) // loaded per turn, so settings apply at once
 	protocol      string
+	// OnTurn, if set before Serve, gets every finished turn's record (also cut-off ones).
+	// It runs before the device's next turn can start: keep it short.
+	OnTurn func(deviceID string, r turn.Record)
 
 	maxFrame     int
 	helloTimeout time.Duration
