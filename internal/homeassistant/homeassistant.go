@@ -57,6 +57,21 @@ func Connect(ctx context.Context, baseURL, token string) (*Session, error) {
 	return &Session{cs: cs, rt: rt}, nil
 }
 
+// Test connects and lists the tools: the dashboard's test button. The error
+// message is for the owner.
+func Test(ctx context.Context, baseURL, token string) (string, error) {
+	s, err := Connect(ctx, baseURL, token)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = s.Close() }()
+	tools, err := s.Tools(ctx)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Connected to Home Assistant %s. %d tools available.", s.Version(), len(tools)), nil
+}
+
 // Version is the version Home Assistant reports.
 func (s *Session) Version() string { return s.cs.InitializeResult().ServerInfo.Version }
 

@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/platteXDlol/alfred-server/internal/homeassistant"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 )
@@ -80,6 +82,33 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// testResult is the contract's TestResult.
+type testResult struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// testHomeAssistant connects to the saved Home Assistant; failures are ok=false with a message.
+func (a *server) testHomeAssistant(w http.ResponseWriter, r *http.Request) {
+	c, err := a.settings.HomeAssistant(r.Context())
+	if errors.Is(err, settings.ErrSecretUnreadable) {
+		writeJSON(w, http.StatusOK, testResult{Message: "The stored Home Assistant token cannot be decrypted (was secret.key replaced?). Please enter the token again."})
+		return
+	}
+	if err != nil {
+		writeInternal(w, r, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), homeassistant.TestTimeout)
+	defer cancel()
+	msg, err := homeassistant.Test(ctx, c.URL, c.Token)
+	if err != nil {
+		writeJSON(w, http.StatusOK, testResult{Message: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, testResult{OK: true, Message: msg})
 }
 
 // modelChoices validates the models object; unknown jobs are ignored like unknown fields.
