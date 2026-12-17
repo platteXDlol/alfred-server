@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -54,6 +55,12 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		p.FormOfAddress = new(strings.TrimSpace(*in.FormOfAddress))
 		if utf8.RuneCountInString(*p.FormOfAddress) > 40 {
 			fields["formOfAddress"] = "Must be at most 40 characters."
+		}
+	}
+	// Alfred adds /api/mcp itself; a pasted endpoint URL would end in a confusing 404.
+	if u := p.HAURL.Value; u != nil && fields["homeAssistant.url"] == "" {
+		if parsed, err := url.Parse(*u); err == nil && strings.Contains(parsed.Path+"/", "/api/") {
+			fields["homeAssistant.url"] = "Enter the address of Home Assistant without /api/…, e.g. http://192.168.1.29:8123."
 		}
 	}
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {

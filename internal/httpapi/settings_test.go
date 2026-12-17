@@ -82,6 +82,9 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"assistantName": "` + strings.Repeat("a", 41) + `"}`, "assistantName"},
 		{`{"formOfAddress": "` + strings.Repeat("ä", 41) + `"}`, "formOfAddress"},
 		{`{"homeAssistant": {"url": "homeassistant.local"}}`, "homeAssistant.url"},
+		{`{"homeAssistant": {"url": "http://192.168.1.29/api/mcp"}}`, "homeAssistant.url"},
+		{`{"homeAssistant": {"url": "http://192.168.1.29/api/mcp/assist/"}}`, "homeAssistant.url"},
+		{`{"homeAssistant": {"url": "http://192.168.1.29/api"}}`, "homeAssistant.url"},
 		{`{"homeAssistant": {"token": 42}}`, "homeAssistant.token"},
 		{`{"search": {"url": "ftp://searxng"}}`, "search.url"},
 		{`{"search": {"kind": "bing"}}`, "search.kind"},
@@ -93,8 +96,16 @@ func TestSettingsValidation(t *testing.T) {
 		fieldError(t, a.do(c, "PATCH", "/settings", tc.body), tc.field)
 	}
 
+	// Alfred adds /api/mcp itself; the owner learns that at the field, not later from a 404.
+	r := a.do(c, "PATCH", "/settings", `{"homeAssistant": {"url": "http://192.168.1.29/api/mcp"}}`)
+	if msg := r.body["fields"].(map[string]any)["homeAssistant.url"]; !strings.Contains(fmt.Sprint(msg), "without /api") {
+		t.Errorf("homeAssistant.url message = %v", msg)
+	}
+	// A reverse-proxy sub path is fine.
+	expect(t, a.do(c, "PATCH", "/settings", `{"homeAssistant": {"url": "https://proxy.lab/home-assistant/"}}`), http.StatusOK, "")
+
 	// Several problems are reported at once, and nothing is saved.
-	r := a.do(c, "PATCH", "/settings", `{"assistantName": "Jarvis", "models": {"speechToText": {"providerId": "prov_nope", "model": "x"}}, "search": {"kind": "bing"}}`)
+	r = a.do(c, "PATCH", "/settings", `{"assistantName": "Jarvis", "models": {"speechToText": {"providerId": "prov_nope", "model": "x"}}, "search": {"kind": "bing"}}`)
 	fieldError(t, r, "models.speechToText")
 	fieldError(t, r, "search.kind")
 	if got := a.do(c, "GET", "/settings", ""); got.body["assistantName"] != "Alfred" {
