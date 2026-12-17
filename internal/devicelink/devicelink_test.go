@@ -53,7 +53,7 @@ type harness struct {
 func start(t *testing.T, opts ...func(*Server)) *harness {
 	t.Helper()
 	devices := &fakeDevices{tokens: map[string]string{"tok-desk": "dev_desk", "tok-phone": "dev_phone"}, seen: map[string]int{}}
-	srv := New(devices, func(context.Context) (string, error) { return "Jarvis", nil }, noModels, "0.1.0")
+	srv := New(devices, func(context.Context) (string, error) { return "Jarvis", nil }, noModels)
 	for _, o := range opts {
 		o(srv)
 	}
@@ -284,7 +284,7 @@ func TestConnectionLimit(t *testing.T) {
 
 func TestServeStopsAndClosesConnections(t *testing.T) {
 	devices := &fakeDevices{tokens: map[string]string{"tok-desk": "dev_desk"}, seen: map[string]int{}}
-	srv := New(devices, func(context.Context) (string, error) { return "Jarvis", nil }, noModels, "0.1.0")
+	srv := New(devices, func(context.Context) (string, error) { return "Jarvis", nil }, noModels)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

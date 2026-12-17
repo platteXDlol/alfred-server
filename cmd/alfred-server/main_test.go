@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
+	"github.com/platteXDlol/alfred-server/internal/wyoming"
 )
 
 func TestHTTPAddr(t *testing.T) {
@@ -117,5 +118,54 @@ func TestServeEndsHijackedConnections(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("serve = %v", err)
+	}
+}
+
+// Regression: devices speak device protocol 0.1.0 (PROTOCOL.md 6), which has its own
+// version, separate from the HTTP contract's. run() once passed the contract version
+// (0.3.x), so every device was refused with unsupported_protocol.
+func TestRunAcceptsDeviceProtocol010(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wyAddr := free.Addr().String()
+	_ = free.Close()
+	t.Setenv("ALFRED_DATA_DIR", t.TempDir())
+	t.Setenv("ALFRED_HTTP_ADDR", "127.0.0.1:0")
+	t.Setenv("ALFRED_WYOMING_ADDR", wyAddr)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("run = %v", err)
+		}
+	}()
+
+	var conn net.Conn
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if conn, err = net.Dial("tcp", wyAddr); err == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ev, _ := wyoming.New("alfred-hello", map[string]string{"token": "not-paired", "protocol": "0.1.0"})
+	if err := wyoming.Write(conn, ev); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, err := wyoming.NewReader(conn, 1<<20).Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e struct{ Code, Message string }
+	_ = got.Decode(&e)
+	if got.Type != "error" || e.Code != "unauthorized" {
+		t.Fatalf("hello with protocol 0.1.0 → %s %+v; want error unauthorized (version accepted, token unknown)", got.Type, e)
 	}
 }

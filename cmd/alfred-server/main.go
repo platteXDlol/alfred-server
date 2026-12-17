@@ -86,7 +86,7 @@ func run(ctx context.Context) error {
 		return st.AssistantName, err
 	}, func(ctx context.Context) (turn.Models, error) {
 		return configured.Load(ctx, settingsStore, providers)
-	}, httpapi.ProtocolVersion)
+	})
 
 	wyAddr := wyomingAddr(os.Getenv)
 	// Idle devices keep their connection for hours; keepalive probes find peers that vanished
