@@ -16,9 +16,15 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
-type fakeSettings struct{ s settings.Settings }
+type fakeSettings struct {
+	s  settings.Settings
+	ha settings.HAConnection
+}
 
 func (f fakeSettings) Get(context.Context) (settings.Settings, error) { return f.s, nil }
+func (f fakeSettings) HomeAssistant(context.Context) (settings.HAConnection, error) {
+	return f.ha, nil
+}
 
 type fakeProviders map[string]provider.Conn
 
@@ -49,7 +55,7 @@ func TestMissingModel(t *testing.T) {
 	} {
 		s := complete()
 		clear(&s)
-		_, err := Load(context.Background(), fakeSettings{s}, fakeProviders{"prov_audio": {}, "prov_llm": {}})
+		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}})
 		if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != job {
 			t.Errorf("without %s: err = %v", job, err)
 		}
@@ -94,7 +100,7 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	}))
 	defer srv.Close()
 	ctx := context.Background()
-	m, err := Load(ctx, fakeSettings{complete()}, fakeProviders{
+	m, err := Load(ctx, fakeSettings{s: complete()}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, srv.URL+"/llm", ""),
 	})

@@ -4,10 +4,13 @@ package configured
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
+	"github.com/platteXDlol/alfred-server/internal/homeassistant"
 	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
@@ -18,6 +21,7 @@ import (
 // Settings is the part of the settings store a turn needs.
 type Settings interface {
 	Get(ctx context.Context) (settings.Settings, error)
+	HomeAssistant(ctx context.Context) (settings.HAConnection, error)
 }
 
 // Providers opens connections to stored providers.
@@ -33,18 +37,26 @@ type Models struct {
 	ttsModel      string
 	voice         string
 	system        string
+	ha            settings.HAConnection // fast path 1; empty = not set up
 }
 
 var _ turn.Models = (*Models)(nil)
 
 // Load reads the settings once per turn, so changes apply to the next turn.
-// A job without a model gives *turn.NotConfiguredError.
+// A job without a model gives *turn.NotConfiguredError; with Home Assistant set up
+// the full model is optional (Answer reports it when HA did not handle the text).
 func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 	s, err := st.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	m := &Models{system: systemPrompt(s)}
+	m.ha, err = st.HomeAssistant(ctx)
+	if errors.Is(err, settings.ErrSecretUnreadable) {
+		slog.Warn("Home Assistant token cannot be decrypted; fast path 1 is off", "err", err)
+	} else if err != nil {
+		return nil, err
+	}
 	for _, job := range []struct {
 		name  string
 		ref   *settings.ModelRef
@@ -55,6 +67,9 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 		{"full model", s.Models.FullModel, &m.llm, &m.llmModel},
 		{"text-to-speech model", s.Models.TextToSpeech, &m.tts, &m.ttsModel},
 	} {
+		if job.ref == nil && job.name == "full model" && m.haReady() {
+			continue
+		}
 		if job.ref == nil {
 			return nil, &turn.NotConfiguredError{Job: job.name}
 		}
@@ -82,8 +97,28 @@ func (m *Models) Transcribe(ctx context.Context, pcm []byte, f audio.Format) (st
 	return speech.Transcribe(ctx, m.stt, m.sttModel, pcm, f)
 }
 
+func (m *Models) haReady() bool { return m.ha.URL != "" && m.ha.Token != "" }
+
 // Answer implements turn.Models; every turn stands alone (no history yet).
+// Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
+// text, fails or is slow (3 s), the full model answers.
 func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) error {
+	if m.haReady() {
+		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
+		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, user)
+		cancel()
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case handled:
+			return onDelta(reply)
+		case err != nil:
+			slog.Warn("Home Assistant fast path skipped", "err", err)
+		}
+	}
+	if m.llmModel == "" {
+		return &turn.NotConfiguredError{Job: "full model"}
+	}
 	return llm.Stream(ctx, m.llm, m.llmModel, m.system, []llm.Message{{Role: "user", Content: user}}, onDelta)
 }
 
