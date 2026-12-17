@@ -3,6 +3,7 @@ package homeassistant
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -21,8 +22,13 @@ const leakMarker = "ha-token-must-never-leak" // the token in tests; must never 
 func fakeHA(t *testing.T, wrap func(http.Handler) http.Handler) *httptest.Server {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "home-assistant", Version: "2026.12.1"}, nil)
-	noop := func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return &mcp.CallToolResult{}, nil
+	// Echoes the call; {"name":"nowhere"} is a tool-level error, like HA's for an unknown device.
+	noop := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		args := string(req.Params.Arguments)
+		return &mcp.CallToolResult{
+			IsError: strings.Contains(args, "nowhere"),
+			Content: []mcp.Content{&mcp.TextContent{Text: req.Params.Name + " " + args}},
+		}, nil
 	}
 	for _, name := range []string{"HassTurnOn", "HassTurnOff"} {
 		srv.AddTool(&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}, noop)
@@ -211,5 +217,60 @@ func TestHangingToolListEndsAtTheTimeLimit(t *testing.T) {
 func TestTimeLimits(t *testing.T) {
 	if TurnTimeout != 3*time.Second || TestTimeout != 10*time.Second {
 		t.Fatalf("TurnTimeout %s, TestTimeout %s; decided: 3 s and 10 s", TurnTimeout, TestTimeout)
+	}
+}
+
+func TestCall(t *testing.T) {
+	s, err := Connect(context.Background(), fakeHA(t, nil).URL, leakMarker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	for _, c := range []struct{ args, want string }{
+		{`{"name":"lamp"}`, `HassTurnOff {"name":"lamp"}`},
+		{`{"name":"nowhere"}`, `Error: HassTurnOff {"name":"nowhere"}`}, // for the model to explain, not a connection error
+		{`{"name":`, `Error: the arguments are not valid JSON.`},        // a small model's typo never reaches HA
+		{``, `HassTurnOff {}`},
+	} {
+		got, err := s.Call(context.Background(), "HassTurnOff", json.RawMessage(c.args))
+		if err != nil || got != c.want {
+			t.Errorf("Call(%s) = %q, %v; want %q", c.args, got, err, c.want)
+		}
+	}
+}
+
+// HA hangs while running a tool: the session's ctx ends it with an owner message.
+func TestHangingToolCallEndsAtTheTimeLimit(t *testing.T) {
+	release := make(chan struct{})
+	ts := fakeHA(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte(`"tools/call"`)) {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+				}
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			next.ServeHTTP(w, r)
+		})
+	})
+	t.Cleanup(func() { close(release) })
+	const limit = 300 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	s, err := Connect(ctx, ts.URL, leakMarker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = s.Call(ctx, "HassTurnOff", json.RawMessage(`{}`))
+	_ = s.Close()
+	if took := time.Since(start); took > limit+500*time.Millisecond {
+		t.Errorf("took %s, limit %s", took, limit)
+	}
+	if _, ok := errors.AsType[*Error](err); !ok || !strings.Contains(err.Error(), "did not answer in time") {
+		t.Fatalf("err = %v", err)
 	}
 }
