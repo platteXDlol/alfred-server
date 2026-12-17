@@ -151,6 +151,13 @@ Deps: T8, T10.
 
 **T17 Turn timings** – `feat/turn-timings`
 Store per-turn path and timings; `GET /turns` per contract.
+Decided (2026-12-17): a turn is stored once a route started answering – also if it then fails or is cut off
+(barge-in); turns without a route (speech to text failed, nothing said, no model) are not stored. Times count from
+the end of speech; `firstToken` = first answer text sent to the device on every route (also HA's reply and the
+filler). Retention: at most 1000 turns and none older than 30 days (pruned on insert). An invalid `limit` → 400
+(contract v0.3.1, P10).
+- Given fakes with known delays, the stored times match them (speech to text, first text, first audio, total).
+- Given a barge-in, the cut-off turn is stored with its times so far.
 Deps: T8.
 
 **T18 Release image + quick install** – `docs/quick-install`
