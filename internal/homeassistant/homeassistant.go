@@ -1,0 +1,159 @@
+// Package homeassistant talks to Home Assistant's MCP server (Streamable HTTP at /api/mcp,
+// long-lived access token). Each use opens its own short session.
+package homeassistant
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Decided time limits: Home Assistant must never make Alfred hang.
+const (
+	TurnTimeout = 3 * time.Second  // inside a voice turn
+	TestTimeout = 10 * time.Second // dashboard test button
+)
+
+const maxTools = 500
+
+// ErrNotConfigured means the URL or the token is not saved.
+var ErrNotConfigured = errors.New("Home Assistant is not set up. Enter its URL and a long-lived access token in Settings.") //nolint:staticcheck // shown to the owner as is
+
+// Session is one MCP session with Home Assistant. Close it after use.
+type Session struct {
+	cs *mcp.ClientSession
+	rt *recorder
+}
+
+// Connect opens a session that lives until ctx ends: bound the time with ctx.
+// Errors carry a message for the owner (dashboard or spoken); they never contain the token.
+func Connect(ctx context.Context, baseURL, token string) (*Session, error) {
+	if baseURL == "" || token == "" {
+		return nil, ErrNotConfigured
+	}
+	rt := &recorder{ctx: ctx, token: token}
+	transport := &mcp.StreamableClientTransport{
+		Endpoint: strings.TrimRight(baseURL, "/") + "/api/mcp",
+		HTTPClient: &http.Client{
+			Transport: rt,
+			// Never follow a redirect: the token would go along to another host.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		MaxRetries:           -1,   // fail fast instead of reconnecting
+		DisableStandaloneSSE: true, // a short session needs no server notifications
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "alfred-server"}, nil)
+	cs, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		return nil, rt.explain(ctx, err)
+	}
+	return &Session{cs: cs, rt: rt}, nil
+}
+
+// Version is the version Home Assistant reports.
+func (s *Session) Version() string { return s.cs.InitializeResult().ServerInfo.Version }
+
+// Tools lists the tools Home Assistant offers.
+func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
+	var tools []*mcp.Tool
+	for tool, err := range s.cs.Tools(ctx, nil) {
+		if err != nil {
+			return nil, s.rt.explain(ctx, err)
+		}
+		if tools = append(tools, tool); len(tools) > maxTools {
+			return nil, fmt.Errorf("Home Assistant lists more than %d tools.", maxTools) //nolint:staticcheck // shown to the owner as is
+		}
+	}
+	return tools, nil
+}
+
+// Close ends the session.
+func (s *Session) Close() error { return s.cs.Close() }
+
+// recorder adds the token, ends every request when the session's ctx ends (the SDK
+// sends some requests, e.g. its cancel notice, with a context that ignores our deadline),
+// and remembers the last HTTP status or network error, because the SDK only reports them as text.
+type recorder struct {
+	ctx   context.Context
+	token string
+
+	mu     sync.Mutex
+	status int
+	netErr error
+}
+
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	if err := r.ctx.Err(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(req.Context())
+	stop := context.AfterFunc(r.ctx, cancel)
+	end := func() { stop(); cancel() }
+	req = req.Clone(ctx)
+	req.Header.Set("Authorization", "Bearer "+r.token)
+	res, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		end()
+	} else {
+		res.Body = &endBody{ReadCloser: res.Body, end: end}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case err != nil:
+		r.netErr = err
+	case res.StatusCode >= 300:
+		r.status = res.StatusCode
+	}
+	return res, err
+}
+
+// endBody releases the request's context when the body is closed.
+type endBody struct {
+	io.ReadCloser
+	end func()
+}
+
+func (b *endBody) Close() error {
+	defer b.end()
+	return b.ReadCloser.Close()
+}
+
+// explain turns a failure into a message for the owner.
+func (r *recorder) explain(ctx context.Context, err error) error {
+	r.mu.Lock()
+	status, netErr := r.status, r.netErr
+	r.mu.Unlock()
+	var msg string
+	switch {
+	case ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded):
+		msg = "Home Assistant did not answer in time."
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		msg = fmt.Sprintf("Home Assistant rejected the access token (HTTP %d). Create a new long-lived access token in your Home Assistant profile.", status)
+	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
+		msg = fmt.Sprintf("Home Assistant has no MCP endpoint at /api/mcp (HTTP %d). Add the \"Model Context Protocol Server\" integration in Home Assistant.", status)
+	case status != 0:
+		msg = fmt.Sprintf("Home Assistant answered HTTP %d.", status)
+	case netErr != nil:
+		msg = "Cannot reach Home Assistant: " + netErr.Error()
+	default:
+		msg = "Home Assistant's answer is not a valid MCP answer. Check the URL."
+	}
+	return &Error{Message: msg, Err: err}
+}
+
+// Error is a failure with a message for the owner.
+type Error struct {
+	Message string
+	Err     error
+}
+
+func (e *Error) Error() string { return e.Message }
+func (e *Error) Unwrap() error { return e.Err }
