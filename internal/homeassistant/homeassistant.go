@@ -4,7 +4,6 @@ package homeassistant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,13 +46,8 @@ func Connect(ctx context.Context, baseURL, token string) (*Session, error) {
 	if baseURL == "" || token == "" {
 		return nil, ErrNotConfigured
 	}
-	rt := &recorder{ctx: ctx, token: token}
+	hc, rt := newHTTPClient(ctx, token)
 	base := strings.TrimRight(baseURL, "/")
-	hc := &http.Client{
-		Transport: rt,
-		// Never follow a redirect: the token would go along to another host.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:             base + endpoint,
 		HTTPClient:           hc,
@@ -63,7 +57,7 @@ func Connect(ctx context.Context, baseURL, token string) (*Session, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "alfred-server"}, nil)
 	cs, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, rt.explain(ctx, err)
+		return nil, rt.explain(ctx, err, endpoint)
 	}
 	return &Session{cs: cs, rt: rt, http: hc, base: base}, nil
 }
@@ -88,28 +82,12 @@ func Test(ctx context.Context, baseURL, token string) (string, error) {
 }
 
 // Version asks the REST API (GET /api/config): HA's MCP handshake has an empty version.
-// shortcut: REST failures reuse the MCP messages (e.g. 404 names the MCP endpoint); fine while
-// /api/config always exists in HA, give REST its own messages when T12 adds more REST calls.
 func (s *Session) Version(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/api/config", nil)
-	if err != nil {
-		return "", err
-	}
-	res, err := s.http.Do(req)
-	if err != nil {
-		return "", s.rt.explain(ctx, err)
-	}
-	defer func() { _ = res.Body.Close() }()
 	var cfg struct {
 		Version string `json:"version"`
 	}
-	if res.StatusCode != http.StatusOK {
-		return "", s.rt.explain(ctx, fmt.Errorf("GET /api/config: HTTP %d", res.StatusCode))
-	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&cfg); err != nil {
-		return "", s.rt.explain(ctx, err)
-	}
-	return cfg.Version, nil
+	err := restJSON(ctx, s.http, s.rt, http.MethodGet, s.base+"/api/config", nil, &cfg)
+	return cfg.Version, err
 }
 
 // Tools lists the tools Home Assistant offers.
@@ -117,7 +95,7 @@ func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
 	var tools []*mcp.Tool
 	for tool, err := range s.cs.Tools(ctx, nil) {
 		if err != nil {
-			return nil, s.rt.explain(ctx, err)
+			return nil, s.rt.explain(ctx, err, endpoint)
 		}
 		if tools = append(tools, tool); len(tools) > maxTools {
 			return nil, fmt.Errorf("Home Assistant lists more than %d tools.", maxTools) //nolint:staticcheck // shown to the owner as is
@@ -128,6 +106,16 @@ func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
 
 // Close ends the session.
 func (s *Session) Close() error { return s.cs.Close() }
+
+// newHTTPClient returns a client that sends the token, never follows a redirect (the
+// token would go along to another host) and ends every request when ctx ends.
+func newHTTPClient(ctx context.Context, token string) (*http.Client, *recorder) {
+	rt := &recorder{ctx: ctx, token: token}
+	return &http.Client{
+		Transport:     rt,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, rt
+}
 
 // recorder adds the token, ends every request when the session's ctx ends (the SDK
 // sends some requests, e.g. its cancel notice, with a context that ignores our deadline),
@@ -178,8 +166,8 @@ func (b *endBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// explain turns a failure into a message for the owner.
-func (r *recorder) explain(ctx context.Context, err error) error {
+// explain turns a failure at path (MCP endpoint or REST path) into a message for the owner.
+func (r *recorder) explain(ctx context.Context, err error, path string) error {
 	r.mu.Lock()
 	status, netErr := r.status, r.netErr
 	r.mu.Unlock()
@@ -189,6 +177,8 @@ func (r *recorder) explain(ctx context.Context, err error) error {
 		msg = "Home Assistant did not answer in time."
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		msg = fmt.Sprintf("Home Assistant rejected the access token (HTTP %d). Create a new long-lived access token in your Home Assistant profile.", status)
+	case (status == http.StatusNotFound || status == http.StatusMethodNotAllowed) && path != endpoint:
+		msg = fmt.Sprintf("Home Assistant has no %s (HTTP %d).", path, status)
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
 		msg = fmt.Sprintf("Home Assistant has no MCP endpoint at %s (HTTP %d). Add the \"Model Context Protocol Server\" integration in Home Assistant and allow it to use Assist.", endpoint, status)
 	case status != 0:
