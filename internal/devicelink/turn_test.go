@@ -34,8 +34,8 @@ func (m *fakeModels) Transcribe(_ context.Context, pcm []byte, f audio.Format) (
 	return "Turn on the lights", nil
 }
 
-func (m *fakeModels) Answer(_ context.Context, _ string, onDelta func(string) error) error {
-	return onDelta("Of course, sir.")
+func (m *fakeModels) Answer(_ context.Context, _ string, onDelta func(string) error) (turn.Path, error) {
+	return turn.PathFullModel, onDelta("Of course, sir.")
 }
 
 func (m *fakeModels) Speak(ctx context.Context, _ string) (audio.Format, io.ReadCloser, error) {

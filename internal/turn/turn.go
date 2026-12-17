@@ -22,10 +22,32 @@ type Sink interface {
 	Error(code, message string) error
 }
 
+// Path is the route that answered a turn (contract: Turn.path).
+type Path string
+
+const (
+	PathHomeAssistant Path = "home-assistant-intent"
+	PathFastModel     Path = "fast-model"
+	PathFullModel     Path = "full-model"
+)
+
+// Record is what a turn measured. Durations count from the end of speech (StartedAt);
+// 0 = the stage was not reached. Path "" = no route answered (not stored).
+type Record struct {
+	StartedAt    time.Time
+	Path         Path
+	Transcript   string
+	SpeechToText time.Duration
+	FirstToken   time.Duration // first answer text sent to the device
+	FirstAudio   time.Duration
+	Total        time.Duration
+}
+
 // Models are the providers of one turn; the system prompt lives behind Answer.
 type Models interface {
 	Transcribe(ctx context.Context, pcm []byte, f audio.Format) (string, error)
-	Answer(ctx context.Context, user string, onDelta func(string) error) error
+	// Answer reports the route that started answering, also when it then fails.
+	Answer(ctx context.Context, user string, onDelta func(string) error) (Path, error)
 	Speak(ctx context.Context, text string) (audio.Format, io.ReadCloser, error)
 }
 
@@ -63,28 +85,33 @@ func Fail(s Sink, err error) {
 // Run answers one recording. It ends with state idle, or with error + idle when a
 // provider fails. When ctx is cancelled (barge-in) it stops at once, ends running audio
 // with audio-stop and returns ctx's error; the caller sends the next state.
-func Run(ctx context.Context, m Models, s Sink, pcm []byte, f audio.Format) error {
+// The record is filled in every case, as far as the turn got.
+func Run(ctx context.Context, m Models, s Sink, pcm []byte, f audio.Format) (rec Record, err error) {
+	rec.StartedAt = time.Now()
+	defer func() { rec.Total = time.Since(rec.StartedAt) }()
 	_ = s.State("thinking")
 	sttCtx, cancel := context.WithTimeout(ctx, sttTimeout)
 	text, err := m.Transcribe(sttCtx, pcm, f)
 	cancel()
+	rec.SpeechToText = time.Since(rec.StartedAt)
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return rec, ctx.Err()
 	}
 	if err != nil {
 		err = &stageError{"Speech to text", err}
 		Fail(s, err)
-		return err
+		return rec, err
 	}
 	if text = strings.TrimSpace(text); text == "" {
 		_ = s.State("idle") // nothing was said
-		return nil
+		return rec, nil
 	}
+	rec.Transcript = text
 
 	turnCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	sentences := make(chan string, 16)
-	sp := &speaker{m: m, s: s}
+	sp := &speaker{m: m, s: s, start: rec.StartedAt}
 	spoken := make(chan error, 1)
 	go func() {
 		err := sp.run(turnCtx, sentences)
@@ -94,32 +121,34 @@ func Run(ctx context.Context, m Models, s Sink, pcm []byte, f audio.Format) erro
 		spoken <- err
 	}()
 
-	llmErr := answer(turnCtx, m, s, text, sentences)
+	llmErr := answer(turnCtx, m, s, text, sentences, &rec)
 	close(sentences)
 	if llmErr != nil {
 		stop(llmErr)
 	}
 	ttsErr := <-spoken
+	rec.FirstAudio = sp.firstAudio
 	if sp.started {
 		_ = s.AudioStop()
 	}
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return rec, ctx.Err()
 	case ttsErr != nil:
 		err = &stageError{"Text to speech", ttsErr}
 	case llmErr != nil:
 		err = &stageError{"The language model", llmErr}
 	default:
 		_ = s.State("idle")
-		return nil
+		return rec, nil
 	}
 	Fail(s, err)
-	return err
+	return rec, err
 }
 
-// answer streams the model's text to the device and hands complete sentences to the speaker.
-func answer(ctx context.Context, m Models, s Sink, text string, sentences chan<- string) error {
+// answer streams the model's text to the device and hands complete sentences to the
+// speaker; it notes the route and the first text in rec.
+func answer(ctx context.Context, m Models, s Sink, text string, sentences chan<- string, rec *Record) error {
 	llmCtx, cancel := context.WithTimeout(ctx, llmTimeout)
 	defer cancel()
 	send := func(sentence string) error {
@@ -131,7 +160,10 @@ func answer(ctx context.Context, m Models, s Sink, text string, sentences chan<-
 		}
 	}
 	var pending string
-	err := m.Answer(llmCtx, text, func(delta string) error {
+	path, err := m.Answer(llmCtx, text, func(delta string) error {
+		if rec.FirstToken == 0 && strings.TrimSpace(delta) != "" {
+			rec.FirstToken = time.Since(rec.StartedAt)
+		}
 		_ = s.Text(delta)
 		done, rest := splitSentences(pending + delta)
 		pending = rest
@@ -142,6 +174,7 @@ func answer(ctx context.Context, m Models, s Sink, text string, sentences chan<-
 		}
 		return nil
 	})
+	rec.Path = path
 	if err != nil {
 		return err
 	}
@@ -157,6 +190,9 @@ type speaker struct {
 	s       Sink
 	started bool // audio-start was sent; read only after run returned
 	format  audio.Format
+
+	start      time.Time     // end of speech
+	firstAudio time.Duration // since start; read only after run returned
 }
 
 func (sp *speaker) run(ctx context.Context, sentences <-chan string) error {
@@ -191,6 +227,9 @@ func (sp *speaker) say(ctx context.Context, text string) error {
 	for {
 		n, err := io.ReadFull(pcm, chunk)
 		if n -= n % frame; n > 0 {
+			if sp.firstAudio == 0 {
+				sp.firstAudio = time.Since(sp.start)
+			}
 			if err := sp.s.AudioChunk(chunk[:n]); err != nil {
 				return err
 			}

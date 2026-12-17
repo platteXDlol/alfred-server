@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/settings"
+	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
 // searchSetup: no Home Assistant, full model with SearXNG as web search.
@@ -38,7 +39,7 @@ func TestSearchQuestion(t *testing.T) {
 	}
 	text := s.text.String()
 	filler, ok := strings.CutSuffix(text, "From the model.")
-	if !ok || !slices.Contains(fillers, filler) {
+	if !ok || !slices.Contains(fillers, filler) || s.path != turn.PathFullModel {
 		t.Fatalf("text %q; want a filler, then the answer", text)
 	}
 	t.Logf("first audio after %s", firstAudio)
