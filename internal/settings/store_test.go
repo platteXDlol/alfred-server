@@ -65,9 +65,10 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 			FastModel:    {ProviderID: "prov_a", Model: "llama3.2:3b"},
 			TextToSpeech: {ProviderID: "prov_a", Model: "kokoro", Voice: "bm_george"},
 		},
-		HAURL:      set("http://ha.local:8123"),
-		SearchKind: set("searxng"),
-		SearchURL:  set("http://searxng:8080"),
+		FastModelAnswers: ptr(true),
+		HAURL:            set("http://ha.local:8123"),
+		SearchKind:       set("searxng"),
+		SearchURL:        set("http://searxng:8080"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +82,9 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	if got.Models.TextToSpeech == nil || got.Models.TextToSpeech.Voice != "bm_george" {
 		t.Errorf("textToSpeech = %+v", got.Models.TextToSpeech)
 	}
+	if !got.Models.FastModelAnswers {
+		t.Errorf("fastModelAnswers not saved")
+	}
 	if got.Models.SpeechToText != nil || got.Models.FullModel != nil {
 		t.Errorf("unset models = %+v", got.Models)
 	}
@@ -93,7 +97,7 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Models.FastModel != nil || got.Models.TextToSpeech == nil || got.FormOfAddress != "Master" {
+	if got.Models.FastModel != nil || got.Models.TextToSpeech == nil || !got.Models.FastModelAnswers || got.FormOfAddress != "Master" {
 		t.Errorf("after clear = %+v", got)
 	}
 	if got.Search.Kind != nil || got.Search.URL == nil {

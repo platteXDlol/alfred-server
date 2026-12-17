@@ -1,0 +1,109 @@
+package configured
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/platteXDlol/alfred-server/internal/homeassistant"
+	"github.com/platteXDlol/alfred-server/internal/llm"
+)
+
+const handOver = "hand_to_full_model"
+
+// unreachable is spoken when a command's HA tool call fails.
+const unreachable = "Home Assistant is not reachable."
+
+var handOverTool = llm.Tool{
+	Name:        handOver,
+	Description: "Hand the request to the full model: questions, conversation and anything that is not controlling the home.",
+	Schema:      json.RawMessage(`{"type":"object","properties":{}}`),
+}
+
+// fastPath is fast path 2: one fast-model call with the HA tools plus hand_to_full_model.
+// handled=false sends the text on to the full model. Each HA step gets its own
+// short session with the 3 s limit, so the model calls between them do not count.
+func (m *Models) fastPath(ctx context.Context, user string, onDelta func(string) error) (handled bool, err error) {
+	tools, err := m.haTools(ctx)
+	if err != nil {
+		slog.Warn("fast path 2 skipped: Home Assistant tools", "err", err)
+		return false, nil
+	}
+	system := m.system + " You control the user's home with the given tools. For anything else, call " + handOver + "."
+	reply, err := llm.Complete(ctx, m.fast, m.fastModel, system, user, append(tools, handOverTool))
+	switch {
+	case ctx.Err() != nil:
+		return true, ctx.Err()
+	case err != nil:
+		slog.Warn("fast path 2 skipped: fast model", "err", err)
+		return false, nil
+	}
+	for _, c := range reply.Calls {
+		if c.Name == handOver {
+			return false, nil
+		}
+	}
+	if len(reply.Calls) == 0 {
+		if m.fastAnswers && strings.TrimSpace(reply.Text) != "" {
+			return true, onDelta(reply.Text)
+		}
+		return false, nil
+	}
+	results, err := m.haCall(ctx, reply.Calls)
+	if err != nil {
+		if ctx.Err() != nil {
+			return true, ctx.Err()
+		}
+		slog.Warn("Home Assistant tool call failed", "err", err)
+		return true, onDelta(unreachable)
+	}
+	// Second call without tools: plain text, so it streams like any answer and needs no
+	// provider-specific tool-result messages.
+	prompt := fmt.Sprintf("The user said: %q\nYou used Home Assistant:\n%s\nTell the user the result in one short sentence.", user, results)
+	return true, llm.Stream(ctx, m.fast, m.fastModel, m.system, []llm.Message{{Role: "user", Content: prompt}}, onDelta)
+}
+
+func (m *Models) haTools(ctx context.Context) ([]llm.Tool, error) {
+	ctx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
+	defer cancel()
+	s, err := homeassistant.Connect(ctx, m.ha.URL, m.ha.Token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = s.Close() }()
+	list, err := s.Tools(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tools := make([]llm.Tool, 0, len(list)+1)
+	for _, t := range list {
+		schema, err := json.Marshal(t.InputSchema)
+		if err != nil {
+			return nil, err
+		}
+		tools = append(tools, llm.Tool{Name: t.Name, Description: t.Description, Schema: schema})
+	}
+	return tools, nil
+}
+
+// haCall runs the calls in order in one session; results are one line per call.
+func (m *Models) haCall(ctx context.Context, calls []llm.ToolCall) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
+	defer cancel()
+	s, err := homeassistant.Connect(ctx, m.ha.URL, m.ha.Token)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = s.Close() }()
+	var out strings.Builder
+	for _, c := range calls {
+		res, err := s.Call(ctx, c.Name, c.Args)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&out, "- %s %s → %s\n", c.Name, c.Args, res)
+	}
+	return out.String(), nil
+}

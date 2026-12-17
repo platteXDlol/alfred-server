@@ -4,6 +4,7 @@ package homeassistant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +103,33 @@ func (s *Session) Tools(ctx context.Context) ([]*mcp.Tool, error) {
 		}
 	}
 	return tools, nil
+}
+
+// Call runs one tool and returns its text for the model. A tool-level failure (e.g. an
+// unknown device) is text starting with "Error: ", so the model can explain it; err is
+// only for a failed connection and carries an owner message.
+func (s *Session) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	if !json.Valid(args) {
+		return "Error: the arguments are not valid JSON.", nil
+	}
+	res, err := s.cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return "", s.rt.explain(ctx, err, endpoint)
+	}
+	var text []string
+	for _, c := range res.Content {
+		if t, ok := c.(*mcp.TextContent); ok {
+			text = append(text, t.Text)
+		}
+	}
+	out := strings.Join(text, "\n")
+	if res.IsError {
+		out = "Error: " + out
+	}
+	return out, nil
 }
 
 // Close ends the session.
