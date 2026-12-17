@@ -116,7 +116,14 @@ Unhandled short commands go to the configured fast model with HA tools; question
 Q: how to decide "command vs. question" (rule vs. fast model classifies).
 Decided: no separate classifier – the fast model gets the HA tools plus a `hand_to_full_model` tool;
 it acts itself or hands the text to the full model (one model call).
-Deps: T12.
+Decided (2026-12-17): after a tool call a second fast-model call (no tools, streamed) says one sentence about
+HA's result; tool calls for OpenAI and Anthropic; HA's tool list fails → full model (logged), a tool call fails →
+spoken "Home Assistant is not reachable."; a plain-text reply follows the setting `models.fastModelAnswers`
+(contract v0.3.0, default `false` = hand to the full model); fast model not set or failing → full model.
+- Given fakes, "turn off the lamp" → HA gets the tool call, Alfred speaks the fast model's sentence, no full model.
+- Given `hand_to_full_model`, a failing tool list, a failing fast model or no fast model → the full model answers.
+- Given a failing tool call → "Home Assistant is not reachable."
+Deps: T12, P8.
 
 **T14 Web search + filler** – `feat/web-search`
 Search-provider interface (SearXNG, Brave, Tavily; user picks) + `/settings/search/test`;
