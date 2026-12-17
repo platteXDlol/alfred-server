@@ -24,7 +24,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 
 	r := a.do(c, "GET", "/settings", "")
 	expect(t, r, http.StatusOK, "")
-	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] models:map[fastModel:<nil> fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
 		t.Fatalf("defaults = %v", r.body)
 	}
 
@@ -34,6 +34,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 		"formOfAddress": " Master ",
 		"models": {
 			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b "},
+			"fastModelAnswers": true,
 			"textToSpeech": {"providerId": "`+prov+`", "model": "kokoro", "voice": "bm_george"}
 		},
 		"homeAssistant": {"url": "http://homeassistant.local:8123", "token": "`+leakCanary+`"},
@@ -51,6 +52,9 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 		fmt.Sprint(models["textToSpeech"]) != "map[model:kokoro providerId:"+prov+" voice:bm_george]" {
 		t.Errorf("models = %v", models)
 	}
+	if models["fastModelAnswers"] != true {
+		t.Errorf("fastModelAnswers = %v", models["fastModelAnswers"])
+	}
 	if fmt.Sprint(r.body["homeAssistant"]) != "map[hasToken:true url:http://homeassistant.local:8123]" {
 		t.Errorf("homeAssistant = %v", r.body["homeAssistant"])
 	}
@@ -59,7 +63,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	r = a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null}, "homeAssistant": {"token": null}, "search": {"url": null}}`)
 	expect(t, r, http.StatusOK, "")
 	models = r.body["models"].(map[string]any)
-	if models["fastModel"] != nil || models["textToSpeech"] == nil || r.body["assistantName"] != "Jarvis" {
+	if models["fastModel"] != nil || models["textToSpeech"] == nil || models["fastModelAnswers"] != true || r.body["assistantName"] != "Jarvis" {
 		t.Errorf("after partial update = %v", r.body)
 	}
 	if fmt.Sprint(r.body["homeAssistant"]) != "map[hasToken:false url:http://homeassistant.local:8123]" ||
@@ -92,6 +96,8 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": " "}}}`, "models.fullModel"},
 		{`{"models": {"fastModel": {"providerId": "` + prov + `", "model": "x", "voice": "v"}}}`, "models.fastModel"},
 		{`{"models": {"speechToText": "whisper"}}`, "models.speechToText"},
+		{`{"models": {"fastModelAnswers": "yes"}}`, "models.fastModelAnswers"},
+		{`{"models": {"fastModelAnswers": null}}`, "models.fastModelAnswers"},
 	} {
 		fieldError(t, a.do(c, "PATCH", "/settings", tc.body), tc.field)
 	}

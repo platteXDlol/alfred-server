@@ -45,6 +45,12 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		SearchAPIKey: nullable(fields, "search.apiKey", in.Search["apiKey"]),
 		Models:       a.modelChoices(r, fields, in.Models),
 	}
+	if raw, ok := in.Models["fastModelAnswers"]; ok {
+		p.FastModelAnswers = new(false)
+		if json.Unmarshal(raw, &p.FastModelAnswers) != nil || p.FastModelAnswers == nil {
+			fields["models.fastModelAnswers"] = "Must be true or false."
+		}
+	}
 	if in.AssistantName != nil {
 		p.AssistantName = new(strings.TrimSpace(*in.AssistantName))
 		if n := utf8.RuneCountInString(*p.AssistantName); n < 1 || n > 40 {
@@ -70,7 +76,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
