@@ -48,11 +48,15 @@ type Server struct {
 	wg    sync.WaitGroup
 }
 
-// New returns a Server speaking protocol (e.g. "0.1.0"). assistantName is read for each
+// ProtocolVersion is the device protocol this server speaks (PROTOCOL.md 6). It has its
+// own version, separate from the HTTP contract's (httpapi.ProtocolVersion).
+const ProtocolVersion = "0.1.0"
+
+// New returns a Server speaking ProtocolVersion. assistantName is read for each
 // welcome, models for each voice turn.
-func New(devices Devices, assistantName func(context.Context) (string, error), models func(context.Context) (turn.Models, error), protocol string) *Server {
+func New(devices Devices, assistantName func(context.Context) (string, error), models func(context.Context) (turn.Models, error)) *Server {
 	return &Server{
-		devices: devices, assistantName: assistantName, models: models, protocol: protocol,
+		devices: devices, assistantName: assistantName, models: models, protocol: ProtocolVersion,
 		maxRecording: time.Minute,
 		maxFrame:     1 << 20, // audio chunks are ~3 KB; 1 MiB leaves room, bounds memory per client
 		helloTimeout: 5 * time.Second,

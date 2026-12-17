@@ -88,7 +88,7 @@ func run(ctx context.Context) error {
 		return st.AssistantName, err
 	}, func(ctx context.Context) (turn.Models, error) {
 		return configured.Load(ctx, settingsStore, providers)
-	}, httpapi.ProtocolVersion)
+	})
 	link.OnTurn = func(deviceID string, r turn.Record) {
 		// Own context: a turn cut off by barge-in is still stored.
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
