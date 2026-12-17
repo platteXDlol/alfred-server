@@ -169,3 +169,24 @@ func TestUsedBy(t *testing.T) {
 		t.Fatal("deleting a provider in use succeeded")
 	}
 }
+
+func TestHomeAssistantConnection(t *testing.T) {
+	s, d := newStore(t)
+	ctx := context.Background()
+	if got, err := s.HomeAssistant(ctx); err != nil || got != (HAConnection{}) {
+		t.Fatalf("unset: HomeAssistant = %+v, %v; want zero value", got, err)
+	}
+	if _, err := s.Update(ctx, Patch{HAURL: set("http://ha:8123"), HAToken: set("tok")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.HomeAssistant(ctx); err != nil || got != (HAConnection{URL: "http://ha:8123", Token: "tok"}) {
+		t.Fatalf("HomeAssistant = %+v, %v", got, err)
+	}
+	// A replaced secret.key must be reported, not turned into an empty token.
+	if _, err := d.Exec("UPDATE settings SET ha_token_enc = 'v1:00:00'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HomeAssistant(ctx); !errors.Is(err, ErrSecretUnreadable) {
+		t.Fatalf("err = %v, want ErrSecretUnreadable", err)
+	}
+}

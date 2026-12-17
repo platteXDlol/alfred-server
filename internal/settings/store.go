@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -240,6 +241,31 @@ func (s *Store) UsedBy(ctx context.Context, providerID string) ([]Role, error) {
 	}
 	slices.SortFunc(used, func(a, b Role) int { return slices.Index(Roles, a) - slices.Index(Roles, b) })
 	return used, rows.Err()
+}
+
+// ErrSecretUnreadable means a stored secret does not open with the current secret.key.
+var ErrSecretUnreadable = errors.New("stored secret cannot be decrypted")
+
+// HAConnection is how to reach Home Assistant; empty fields are not set.
+type HAConnection struct {
+	URL   string
+	Token string
+}
+
+// HomeAssistant returns the saved URL and the decrypted token.
+func (s *Store) HomeAssistant(ctx context.Context) (HAConnection, error) {
+	var url, enc sql.NullString
+	if err := s.db.QueryRowContext(ctx, "SELECT ha_url, ha_token_enc FROM settings").Scan(&url, &enc); err != nil {
+		return HAConnection{}, fmt.Errorf("read home assistant settings: %w", err)
+	}
+	c := HAConnection{URL: url.String}
+	if enc.Valid {
+		var err error
+		if c.Token, err = s.box.Open(enc.String, haTokenOwner); err != nil {
+			return HAConnection{}, fmt.Errorf("%w: %w", ErrSecretUnreadable, err)
+		}
+	}
+	return c, nil
 }
 
 // seal encrypts a secret field for owner; an unset field stays nil (unused),
