@@ -92,6 +92,10 @@ MCP client to the Home Assistant MCP server + `/settings/home-assistant/test`.
 Q: Go MCP library (official `modelcontextprotocol/go-sdk` recommended).
 Decided: `modelcontextprotocol/go-sdk` (Streamable HTTP to HA's `/api/mcp`, long-lived token); HA time limit
 3 s inside a voice turn, 10 s for the dashboard test button (like the provider test).
+Decided after the smoke test (2026-12-17): endpoint `/api/mcp/assist` instead of `/api/mcp` (only the 20 Assist
+tools; `/api/mcp` also exposes HA's 51 admin tools such as `config__delete_area`); new MCP session per use; the
+test button reads the version via REST `GET /api/config` (HA's MCP handshake has an empty version); a saved HA URL
+containing `/api/` is rejected with a field error.
 - Given HA is down, when Alfred needs it, then he says so within the time limit instead of hanging.
 Deps: T10.
 
