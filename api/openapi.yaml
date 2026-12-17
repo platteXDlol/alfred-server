@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.1.0
+  version: 0.3.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -35,6 +35,8 @@ tags:
     description: Memory files and conversation history
   - name: turns
     description: Voice turns and their timings
+  - name: voices
+    description: Custom voices (reference recordings for voice-cloning text to speech)
 
 paths:
   /health:
@@ -450,6 +452,7 @@ paths:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
                   fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
+                  fastModelAnswers: true
                   fullModel: { providerId: prov_anthropic, model: claude-sonnet-4-5 }
                 homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
                 search: { kind: searxng, url: "http://searxng:8080", hasApiKey: false }
@@ -476,6 +479,7 @@ paths:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
                   fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
+                  fastModelAnswers: false
                   fullModel: null
                 homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
                 search: { kind: null, url: null, hasApiKey: false }
@@ -638,6 +642,118 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
               example: { code: forbidden_origin, message: "Origin https://evil.example is not allowed." }
 
+  /voices:
+    get:
+      operationId: listVoices
+      tags: [voices]
+      summary: Uploaded custom voices, oldest first
+      responses:
+        "200":
+          description: Custom voices
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Voice" }
+              example:
+                - { id: voice_k3j9q2m8x1pa, name: Butler, referenceText: "Good evening, sir. Dinner is served in the east wing.", durationMs: 12400, createdAt: "2026-12-13T18:02:11Z" }
+                - { id: voice_p7w2c5n0d4rt, name: Grandma, referenceText: "Hello my dear, have you eaten enough today?", durationMs: 21050, createdAt: "2026-12-13T18:10:47Z" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: uploadVoice
+      tags: [voices]
+      summary: Upload a custom voice
+      description: |
+        A 5–30 s recording of one person speaking, at most 10 MB. The server converts it to
+        24 kHz mono and stores it. Without `referenceText` the server transcribes the clip with the
+        configured speech to text; if that is not set or fails, `referenceText` stays empty and can be
+        edited later (voice-cloning models such as CosyVoice3 sound wrong without it).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, audio]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                audio:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: WAV, MP3, OGG, FLAC, M4A or WebM
+                referenceText: { type: string, maxLength: 1000, description: Words spoken in the clip }
+            encoding:
+              audio:
+                contentType: audio/wav, audio/mpeg, audio/ogg, audio/flac, audio/mp4, audio/webm
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Voice" }
+              example: { id: voice_k3j9q2m8x1pa, name: Butler, referenceText: "Good evening, sir. Dinner is served in the east wing.", durationMs: 12400, createdAt: "2026-12-13T18:02:11Z" }
+        "400":
+          description: Invalid input (name, unreadable audio, or not 5–30 s long); nothing was stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: invalid_input, message: Some fields are invalid., fields: { audio: "Must be 5 to 30 seconds long; this clip is 41.2 s." } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413":
+          description: Upload larger than 10 MB; nothing was stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: too_large, message: "The file is 14.3 MB; the limit is 10 MB." }
+
+  /voices/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateVoice
+      tags: [voices]
+      summary: Rename a voice or correct its reference text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VoicePatch" }
+      responses:
+        "200":
+          description: Updated voice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Voice" }
+              example: { id: voice_k3j9q2m8x1pa, name: Butler (evening), referenceText: "Good evening, sir. Dinner is served in the east wing.", durationMs: 12400, createdAt: "2026-12-13T18:02:11Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteVoice
+      tags: [voices]
+      summary: Delete a voice
+      description: If text to speech uses this voice, the server clears `customVoiceId` in the settings, so Alfred falls back to the provider's default voice.
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /voices/{id}/audio:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getVoiceAudio
+      tags: [voices]
+      summary: Play the stored recording (24 kHz mono WAV)
+      responses:
+        "200":
+          description: Recording
+          content:
+            audio/wav:
+              schema: { type: string, contentMediaType: audio/wav }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     session:
@@ -761,6 +877,29 @@ components:
         providerId: { type: string }
         model: { type: string }
         voice: { type: string, description: Only for text-to-speech }
+        customVoiceId:
+          type: string
+          description: |
+            Only for text-to-speech: id of an uploaded voice (`/voices`). The server sends its recording
+            and reference text with every speech request (voice cloning). Use either `voice` or this.
+      not: { required: [voice, customVoiceId] }
+
+    Voice:
+      type: object
+      required: [id, name, referenceText, durationMs, createdAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        referenceText: { type: string, description: "Words spoken in the clip; empty if transcription failed" }
+        durationMs: { type: integer, minimum: 5000, maximum: 30000 }
+        createdAt: { type: string, format: date-time }
+
+    VoicePatch:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        referenceText: { type: string, maxLength: 1000 }
 
     Room:
       type: object
@@ -826,6 +965,12 @@ components:
         speechToText: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
         textToSpeech: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
         fastModel: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }], description: Small LLM for short commands }
+        fastModelAnswers:
+          type: boolean
+          default: false
+          description: >-
+            When the fast model replies with plain text instead of calling a tool: true = speak it
+            (quick small talk), false = hand the text to the full model (safer with weak small models).
         fullModel: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }], description: LLM for questions and conversation }
 
     SettingsPatch:
