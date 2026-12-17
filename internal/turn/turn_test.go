@@ -85,6 +85,9 @@ type models struct {
 	answerErr     error
 	speakErr      error
 	beforeDelta   func(i int) // hook to pause the answer
+	path          Path        // the route Answer reports
+	sttDelay      time.Duration
+	answerDelay   time.Duration // before the first delta
 	mu            sync.Mutex
 	heard, spoken []string
 }
@@ -93,25 +96,27 @@ func (m *models) Transcribe(_ context.Context, pcm []byte, f audio.Format) (stri
 	if len(pcm) == 0 || f.Rate != 16000 {
 		return "", errors.New("bad audio")
 	}
+	time.Sleep(m.sttDelay)
 	return m.transcript, m.sttErr
 }
 
-func (m *models) Answer(ctx context.Context, user string, onDelta func(string) error) error {
+func (m *models) Answer(ctx context.Context, user string, onDelta func(string) error) (Path, error) {
 	m.mu.Lock()
 	m.heard = append(m.heard, user)
 	m.mu.Unlock()
+	time.Sleep(m.answerDelay)
 	for i, d := range m.answer {
 		if m.beforeDelta != nil {
 			m.beforeDelta(i)
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return m.path, err
 		}
 		if err := onDelta(d); err != nil {
-			return err
+			return m.path, err
 		}
 	}
-	return m.answerErr
+	return m.path, m.answerErr
 }
 
 func (m *models) Speak(_ context.Context, text string) (audio.Format, io.ReadCloser, error) {
@@ -137,7 +142,7 @@ var mic = audio.Format{Rate: 16000, Width: 2, Channels: 1}
 func TestTurnInOrder(t *testing.T) {
 	m := &models{transcript: "Turn on the lights", answer: []string{"Of course", ", sir. The lights", " are on now."}}
 	s := &sink{}
-	if err := Run(context.Background(), m, s, []byte{0, 0}, mic); err != nil {
+	if _, err := Run(context.Background(), m, s, []byte{0, 0}, mic); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(m.heard) != "[Turn on the lights]" {
@@ -181,7 +186,7 @@ func TestFirstSentenceSpeaksBeforeAnswerEnds(t *testing.T) {
 		}
 		t.Error("first sentence was not spoken before the answer went on")
 	}
-	if err := Run(context.Background(), m, &sink{}, []byte{0, 0}, mic); err != nil {
+	if _, err := Run(context.Background(), m, &sink{}, []byte{0, 0}, mic); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -189,7 +194,7 @@ func TestFirstSentenceSpeaksBeforeAnswerEnds(t *testing.T) {
 func TestNothingHeard(t *testing.T) {
 	m := &models{transcript: "  "}
 	s := &sink{}
-	if err := Run(context.Background(), m, s, []byte{0, 0}, mic); err != nil {
+	if _, err := Run(context.Background(), m, s, []byte{0, 0}, mic); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(s.all()) != "[state thinking state idle]" || m.heard != nil {
@@ -208,7 +213,7 @@ func TestFailuresSendErrorThenIdle(t *testing.T) {
 		"text to speech": {&models{transcript: "Hi", answer: []string{"Good evening, sir."}, speakErr: boom}, []string{"state thinking", "text Good evening, sir.", "error provider_failed: Text to speech failed: HTTP 401", "state idle"}},
 	} {
 		s := &sink{}
-		if err := Run(context.Background(), tc.m, s, []byte{0, 0}, mic); !errors.Is(err, boom) {
+		if _, err := Run(context.Background(), tc.m, s, []byte{0, 0}, mic); !errors.Is(err, boom) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 		if got := s.all(); fmt.Sprint(got) != fmt.Sprint(tc.want) {
@@ -230,7 +235,7 @@ func TestCancelWhileSpeaking(t *testing.T) {
 			cancel()
 		}
 	}
-	if err := Run(ctx, m, s, []byte{0, 0}, mic); !errors.Is(err, context.Canceled) {
+	if _, err := Run(ctx, m, s, []byte{0, 0}, mic); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 	ev := s.all()
@@ -244,5 +249,60 @@ func TestFailMessage(t *testing.T) {
 	Fail(s, &NotConfiguredError{Job: "full model"})
 	if fmt.Sprint(s.all()) != "[error not_configured: No full model set. Choose one in Settings. state idle]" {
 		t.Fatalf("events = %v", s.all())
+	}
+}
+
+// T17: the record has the route, the transcript and the times since the end of speech.
+func TestRecord(t *testing.T) {
+	m := &models{transcript: " Hi ", answer: []string{"Good evening, sir."}, path: PathFullModel,
+		sttDelay: 30 * time.Millisecond, answerDelay: 40 * time.Millisecond}
+	before := time.Now()
+	r, err := Run(context.Background(), m, &sink{}, []byte{0, 0}, mic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%+v", r)
+	if r.Path != PathFullModel || r.Transcript != "Hi" || r.StartedAt.Before(before) || r.StartedAt.After(before.Add(10*time.Millisecond)) {
+		t.Fatalf("record = %+v", r)
+	}
+	ms := 10 * time.Millisecond // scheduling slack
+	if r.SpeechToText < 30*time.Millisecond || r.SpeechToText > 30*time.Millisecond+ms ||
+		r.FirstToken < 70*time.Millisecond || r.FirstToken > 70*time.Millisecond+2*ms ||
+		r.FirstAudio < r.FirstToken || r.Total < r.FirstAudio {
+		t.Fatalf("timings = %+v", r)
+	}
+}
+
+// A route that started is recorded even if the turn then fails or is cut off;
+// a turn without a route has no path (and is not stored).
+func TestRecordOnFailure(t *testing.T) {
+	boom := errors.New("HTTP 500")
+	r, _ := Run(context.Background(), &models{transcript: "Hi", answer: []string{"Well"}, answerErr: boom, path: PathFastModel}, &sink{}, []byte{0, 0}, mic)
+	if r.Path != PathFastModel || r.FirstToken == 0 || r.FirstAudio != 0 || r.Total < r.FirstToken {
+		t.Errorf("model failed: %+v", r)
+	}
+	r, _ = Run(context.Background(), &models{sttErr: boom}, &sink{}, []byte{0, 0}, mic)
+	if r.Path != "" || r.Total == 0 {
+		t.Errorf("speech to text failed: %+v", r)
+	}
+	r, _ = Run(context.Background(), &models{transcript: " "}, &sink{}, []byte{0, 0}, mic)
+	if r.Path != "" {
+		t.Errorf("nothing heard: %+v", r)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &sink{}
+	m := &models{transcript: "Hi", answer: []string{"First sentence here. ", "Second one."}, path: PathHomeAssistant}
+	m.beforeDelta = func(i int) {
+		if i == 1 {
+			for len(s.only("audio-start")) == 0 {
+				time.Sleep(5 * time.Millisecond)
+			}
+			cancel()
+		}
+	}
+	r, _ = Run(ctx, m, s, []byte{0, 0}, mic)
+	if r.Path != PathHomeAssistant || r.FirstAudio == 0 || r.Total < r.FirstAudio {
+		t.Errorf("barge-in: %+v", r)
 	}
 }

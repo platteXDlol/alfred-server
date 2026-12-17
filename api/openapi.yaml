@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.3.0
+  version: 0.3.1
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -621,6 +621,7 @@ paths:
                   path: home-assistant-intent
                   transcript: Turn on the kitchen lights
                   timingsMs: { speechToText: 210, total: 480 }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /voice:
