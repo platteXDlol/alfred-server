@@ -194,3 +194,23 @@ func TestHomeAssistantConnection(t *testing.T) {
 		t.Fatalf("err = %v, want ErrSecretUnreadable", err)
 	}
 }
+
+func TestSearchConnection(t *testing.T) {
+	s, d := newStore(t)
+	ctx := context.Background()
+	if got, err := s.Search(ctx); err != nil || got != (SearchConnection{}) {
+		t.Fatalf("unset: Search = %+v, %v; want zero value", got, err)
+	}
+	if _, err := s.Update(ctx, Patch{SearchKind: set("brave"), SearchAPIKey: set("key")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Search(ctx); err != nil || got != (SearchConnection{Kind: "brave", APIKey: "key"}) {
+		t.Fatalf("Search = %+v, %v", got, err)
+	}
+	if _, err := d.Exec("UPDATE settings SET search_api_key_enc = 'v1:00:00'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Search(ctx); !errors.Is(err, ErrSecretUnreadable) {
+		t.Fatalf("err = %v, want ErrSecretUnreadable", err)
+	}
+}

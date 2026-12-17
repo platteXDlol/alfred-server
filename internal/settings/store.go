@@ -274,6 +274,29 @@ func (s *Store) HomeAssistant(ctx context.Context) (HAConnection, error) {
 
 // seal encrypts a secret field for owner; an unset field stays nil (unused),
 // a null or empty value becomes SQL NULL (removed).
+// SearchConnection is the chosen web search provider; empty fields are not set.
+type SearchConnection struct {
+	Kind   string
+	URL    string
+	APIKey string
+}
+
+// Search returns the search provider with its API key; only for the server's own calls.
+func (s *Store) Search(ctx context.Context) (SearchConnection, error) {
+	var kind, url, enc sql.NullString
+	if err := s.db.QueryRowContext(ctx, "SELECT search_kind, search_url, search_api_key_enc FROM settings").Scan(&kind, &url, &enc); err != nil {
+		return SearchConnection{}, fmt.Errorf("read search settings: %w", err)
+	}
+	c := SearchConnection{Kind: kind.String, URL: url.String}
+	if enc.Valid {
+		var err error
+		if c.APIKey, err = s.box.Open(enc.String, searchKeyOwner); err != nil {
+			return SearchConnection{}, fmt.Errorf("%w: %w", ErrSecretUnreadable, err)
+		}
+	}
+	return c, nil
+}
+
 func (s *Store) seal(f Field, owner string) (any, error) {
 	if !f.Set || f.Value == nil || strings.TrimSpace(*f.Value) == "" {
 		return nil, nil
