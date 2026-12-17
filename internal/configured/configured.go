@@ -37,7 +37,10 @@ type Models struct {
 	ttsModel      string
 	voice         string
 	system        string
-	ha            settings.HAConnection // fast path 1; empty = not set up
+	ha            settings.HAConnection // fast paths 1 and 2; empty = not set up
+	fast          provider.Conn         // fast path 2; fastModel "" = not set
+	fastModel     string
+	fastAnswers   bool // speak the fast model's plain-text reply instead of handing it over
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -80,6 +83,12 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 		*job.conn, *job.model = c, job.ref.Model
 	}
 	m.voice = s.Models.TextToSpeech.Voice
+	if ref := s.Models.FastModel; ref != nil {
+		if m.fast, err = pr.Conn(ctx, ref.ProviderID); err != nil {
+			return nil, fmt.Errorf("provider of the fast model: %w", err)
+		}
+		m.fastModel, m.fastAnswers = ref.Model, s.Models.FastModelAnswers
+	}
 	return m, nil
 }
 
@@ -101,7 +110,7 @@ func (m *Models) haReady() bool { return m.ha.URL != "" && m.ha.Token != "" }
 
 // Answer implements turn.Models; every turn stands alone (no history yet).
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
-// text, fails or is slow (3 s), the full model answers.
+// text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
 func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) error {
 	if m.haReady() {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
@@ -114,6 +123,11 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 			return onDelta(reply)
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
+		}
+		if m.fastModel != "" {
+			if handled, err := m.fastPath(ctx, user, onDelta); handled || err != nil {
+				return err
+			}
 		}
 	}
 	if m.llmModel == "" {

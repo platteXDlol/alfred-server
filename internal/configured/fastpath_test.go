@@ -1,14 +1,20 @@
 package configured
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
 	"github.com/platteXDlol/alfred-server/internal/provider"
@@ -48,18 +54,52 @@ func (s *sink) Error(code, _ string) error {
 	return nil
 }
 
-// world is a fake HA (/ha), audio provider (/audio) and LLM (/llm) in one server.
+// world is a fake HA (/ha: REST + MCP), audio provider (/audio), full model (/llm)
+// and fast model (/fast) in one server.
 type world struct {
 	srv      *httptest.Server
 	haAnswer string // body of /api/conversation/process
 	llmCalls int
+
+	mcpFail   string   // "tools/list" or "tools/call": HA answers 500 to it
+	haCalls   []string // tool calls HA received
+	fastReply string   // the fast model's answer to its tool request (OpenAI JSON)
+	fastCalls []string // "tools" or the prompt of the streamed second call
 }
 
 func newWorld(t *testing.T, haAnswer string) *world {
 	t.Helper()
 	w := &world{haAnswer: haAnswer}
+	ha := mcp.NewServer(&mcp.Implementation{Name: "home-assistant"}, nil)
+	ha.AddTool(&mcp.Tool{Name: "HassTurnOff", InputSchema: map[string]any{"type": "object"}},
+		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			w.haCalls = append(w.haCalls, req.Params.Name+" "+string(req.Params.Arguments))
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"success":true}`}}}, nil
+		})
+	haMCP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ha }, nil)
 	w.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/ha/api/mcp/assist":
+			body, _ := io.ReadAll(r.Body)
+			if w.mcpFail != "" && bytes.Contains(body, []byte(`"`+w.mcpFail+`"`)) {
+				http.Error(rw, "boom", http.StatusInternalServerError)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			haMCP.ServeHTTP(rw, r)
+		case "/fast/v1/chat/completions":
+			var req struct {
+				Tools    []any
+				Messages []struct{ Content string }
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Tools != nil {
+				w.fastCalls = append(w.fastCalls, fmt.Sprintf("tools %d", len(req.Tools)))
+				_, _ = rw.Write([]byte(w.fastReply))
+				return
+			}
+			w.fastCalls = append(w.fastCalls, req.Messages[len(req.Messages)-1].Content)
+			_, _ = rw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"The lamp is off.\"}}]}\n\ndata: [DONE]\n\n"))
 		case "/ha/api/conversation/process":
 			_, _ = rw.Write([]byte(w.haAnswer))
 		case "/audio/v1/audio/transcriptions":
@@ -82,6 +122,7 @@ func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, 
 	return Load(context.Background(), fakeSettings{s: s, ha: settings.HAConnection{URL: haURL, Token: "tok"}}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
+		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),
 	})
 }
 
