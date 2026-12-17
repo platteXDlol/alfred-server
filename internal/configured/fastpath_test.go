@@ -65,6 +65,13 @@ type world struct {
 	haCalls   []string // tool calls HA received
 	fastReply string   // the fast model's answer to its tool request (OpenAI JSON)
 	fastCalls []string // "tools" or the prompt of the streamed second call
+
+	search      settings.SearchConnection // empty = web search not set up
+	llmSearch   string                    // the full model calls web_search with this query
+	llmRejects  bool                      // the full model answers 400 to requests with tools
+	llmRequests []string                  // per full-model request: "tools <n>: <last message>"
+	searxStatus int                       // SearXNG answer status (0 = 200)
+	searxDelay  time.Duration             // SearXNG answers after this long
 }
 
 func newWorld(t *testing.T, haAnswer string) *world {
@@ -106,7 +113,28 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			_, _ = rw.Write([]byte(`{"text":"Turn on the kitchen light"}`))
 		case "/audio/v1/audio/speech":
 			_, _ = rw.Write(make([]byte, 4800))
+		case "/searx/search":
+			time.Sleep(w.searxDelay)
+			if w.searxStatus != 0 {
+				rw.WriteHeader(w.searxStatus)
+				return
+			}
+			_, _ = rw.Write([]byte(`{"results":[{"title":"Race report","url":"https://f1.example/r","content":"Norris won the 2026 title."}]}`))
 		case "/llm/v1/chat/completions":
+			var req struct {
+				Tools    []any
+				Messages []struct{ Content string }
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), req.Messages[len(req.Messages)-1].Content))
+			if req.Tools != nil && w.llmRejects {
+				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
+				return
+			}
+			if req.Tools != nil && w.llmSearch != "" {
+				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"web_search","arguments":"{\"query\":\"` + w.llmSearch + `\"}"}}]}}]}` + "\n\ndata: [DONE]\n\n"))
+				return
+			}
 			w.llmCalls++
 			_, _ = rw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"From the model.\"}}]}\n\ndata: [DONE]\n\n"))
 		default:
@@ -119,7 +147,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 
 func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, error) {
 	t.Helper()
-	return Load(context.Background(), fakeSettings{s: s, ha: settings.HAConnection{URL: haURL, Token: "tok"}}, fakeProviders{
+	return Load(context.Background(), fakeSettings{s: s, ha: settings.HAConnection{URL: haURL, Token: "tok"}, search: w.search}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
 		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),

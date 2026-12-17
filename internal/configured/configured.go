@@ -11,7 +11,6 @@ import (
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
 	"github.com/platteXDlol/alfred-server/internal/homeassistant"
-	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/speech"
@@ -22,6 +21,7 @@ import (
 type Settings interface {
 	Get(ctx context.Context) (settings.Settings, error)
 	HomeAssistant(ctx context.Context) (settings.HAConnection, error)
+	Search(ctx context.Context) (settings.SearchConnection, error)
 }
 
 // Providers opens connections to stored providers.
@@ -40,7 +40,8 @@ type Models struct {
 	ha            settings.HAConnection // fast paths 1 and 2; empty = not set up
 	fast          provider.Conn         // fast path 2; fastModel "" = not set
 	fastModel     string
-	fastAnswers   bool // speak the fast model's plain-text reply instead of handing it over
+	fastAnswers   bool                      // speak the fast model's plain-text reply instead of handing it over
+	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -57,6 +58,12 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 	m.ha, err = st.HomeAssistant(ctx)
 	if errors.Is(err, settings.ErrSecretUnreadable) {
 		slog.Warn("Home Assistant token cannot be decrypted; fast path 1 is off", "err", err)
+	} else if err != nil {
+		return nil, err
+	}
+	m.search, err = st.Search(ctx)
+	if errors.Is(err, settings.ErrSecretUnreadable) {
+		slog.Warn("search API key cannot be decrypted; web search is off", "err", err)
 	} else if err != nil {
 		return nil, err
 	}
@@ -133,7 +140,7 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 	if m.llmModel == "" {
 		return &turn.NotConfiguredError{Job: "full model"}
 	}
-	return llm.Stream(ctx, m.llm, m.llmModel, m.system, []llm.Message{{Role: "user", Content: user}}, onDelta)
+	return m.fullAnswer(ctx, user, onDelta)
 }
 
 // Speak implements turn.Models.
