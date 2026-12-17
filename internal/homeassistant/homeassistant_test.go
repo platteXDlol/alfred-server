@@ -16,7 +16,8 @@ import (
 
 const leakMarker = "ha-token-must-never-leak" // the token in tests; must never show up in a message
 
-// fakeHA serves a Home Assistant MCP server double at /api/mcp with two tools.
+// fakeHA serves a Home Assistant double: MCP with two tools at /api/mcp/assist and
+// REST GET /api/config, which needs the token.
 func fakeHA(t *testing.T, wrap func(http.Handler) http.Handler) *httptest.Server {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "home-assistant", Version: "2026.12.1"}, nil)
@@ -31,7 +32,14 @@ func fakeHA(t *testing.T, wrap func(http.Handler) http.Handler) *httptest.Server
 		h = wrap(h)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/mcp", h)
+	mux.Handle("/api/mcp/assist", h)
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+leakMarker {
+			http.Error(w, "401: Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"version": "2026.12.1", "location_name": "Home"}`))
+	})
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 	return ts
@@ -68,8 +76,9 @@ func TestConnectListsVersionAndTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Version() != "2026.12.1" || len(tools) != 2 || tools[0].Name != "HassTurnOff" {
-			t.Errorf("version %q, tools %v", s.Version(), tools)
+		version, err := s.Version(context.Background())
+		if err != nil || version != "2026.12.1" || len(tools) != 2 || tools[0].Name != "HassTurnOff" {
+			t.Errorf("version %q (%v), tools %v", version, err, tools)
 		}
 		if gotAuth != "Bearer "+leakMarker {
 			t.Errorf("Authorization = %q", gotAuth)
@@ -97,16 +106,16 @@ func TestConnectFailuresHaveOwnerMessages(t *testing.T) {
 	}{
 		"bad token":    {status(http.StatusUnauthorized), "access token"},
 		"forbidden":    {status(http.StatusForbidden), "access token"},
-		"no mcp":       {status(http.StatusNotFound), "Model Context Protocol Server"},
+		"no mcp":       {status(http.StatusNotFound), "/api/mcp/assist"},
 		"server error": {status(http.StatusInternalServerError), "HTTP 500"},
 		"redirect": {func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Redirect(w, r, thief.URL+"/api/mcp", http.StatusFound)
+				http.Redirect(w, r, thief.URL+"/api/mcp/assist", http.StatusFound)
 			})
 		}, "HTTP 302"},
 		"not mcp": {func(http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) })
-		}, "not a valid MCP answer"},
+		}, "not a valid answer"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

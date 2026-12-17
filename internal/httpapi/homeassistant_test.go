@@ -10,7 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// fakeHA serves a Home Assistant MCP server double with two tools at /api/mcp.
+// fakeHA serves a Home Assistant double: MCP with two tools at /api/mcp/assist, REST /api/config.
 func fakeHA(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "home-assistant", Version: "2026.12.1"}, nil)
@@ -21,7 +21,10 @@ func fakeHA(t *testing.T) *httptest.Server {
 		srv.AddTool(&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}}, noop)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/api/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	mux.Handle("/api/mcp/assist", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version": "2026.12.1"}`))
+	})
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 	return ts
