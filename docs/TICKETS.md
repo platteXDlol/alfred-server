@@ -105,6 +105,9 @@ Q: HA conversation API via REST vs. via MCP.
 Decided: REST `POST /api/conversation/process` with `agent_id: conversation.home_assistant` (built-in intents
 only, HA never forwards to its own LLM); `action_done` / `query_answer` → speak HA's reply, `error`
 (e.g. `no_intent_match`) → continue with fast path 2.
+Decided (2026-12-17): HA down, slow (3 s) or not set up → the text goes on to the model (logged, not spoken; the
+spoken "not reachable" comes with T13, when a command needs an HA tool); the step lives in `configured.Models.Answer`
+(`turn.Run` unchanged); with HA set up the full model is optional ("No full model set" only when HA did not handle it).
 - Given fakes, then intent + HA call + reply start < 300 ms server time; unhandled text continues.
 Deps: T8, T11.
 
