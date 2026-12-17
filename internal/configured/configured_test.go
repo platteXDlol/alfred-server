@@ -17,13 +17,17 @@ import (
 )
 
 type fakeSettings struct {
-	s  settings.Settings
-	ha settings.HAConnection
+	s      settings.Settings
+	ha     settings.HAConnection
+	search settings.SearchConnection
 }
 
 func (f fakeSettings) Get(context.Context) (settings.Settings, error) { return f.s, nil }
 func (f fakeSettings) HomeAssistant(context.Context) (settings.HAConnection, error) {
 	return f.ha, nil
+}
+func (f fakeSettings) Search(context.Context) (settings.SearchConnection, error) {
+	return f.search, nil
 }
 
 type fakeProviders map[string]provider.Conn

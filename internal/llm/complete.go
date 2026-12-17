@@ -39,20 +39,10 @@ func Complete(ctx context.Context, c provider.Conn, model, system, user string, 
 		path = "/v1/messages"
 		body["max_tokens"], body["system"] = maxTokens, system
 		body["messages"] = []Message{{Role: "user", Content: user}}
-		ts := make([]map[string]any, len(tools))
-		for i, t := range tools {
-			ts[i] = map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Schema}
-		}
-		body["tools"] = ts
 	} else {
 		body["messages"] = []Message{{Role: "system", Content: system}, {Role: "user", Content: user}}
-		ts := make([]map[string]any, len(tools))
-		for i, t := range tools {
-			ts[i] = map[string]any{"type": "function", "function": map[string]any{
-				"name": t.Name, "description": t.Description, "parameters": t.Schema}}
-		}
-		body["tools"] = ts
 	}
+	body["tools"] = toolSpecs(c.Kind, tools)
 	b, err := json.Marshal(body)
 	if err != nil {
 		return Reply{}, err
@@ -70,6 +60,20 @@ func Complete(ctx context.Context, c provider.Conn, model, system, user string, 
 		return anthropicReply(raw)
 	}
 	return openAIReply(raw)
+}
+
+// toolSpecs writes the tools in the provider's format.
+func toolSpecs(kind provider.Kind, tools []Tool) []map[string]any {
+	ts := make([]map[string]any, len(tools))
+	for i, t := range tools {
+		if kind == provider.Anthropic {
+			ts[i] = map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Schema}
+		} else {
+			ts[i] = map[string]any{"type": "function", "function": map[string]any{
+				"name": t.Name, "description": t.Description, "parameters": t.Schema}}
+		}
+	}
+	return ts
 }
 
 func openAIReply(raw []byte) (Reply, error) {

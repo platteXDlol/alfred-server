@@ -72,6 +72,7 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("GET /api/v1/settings", a.getSettings)
 	private("PATCH /api/v1/settings", a.updateSettings)
 	private("POST /api/v1/settings/home-assistant/test", a.testHomeAssistant)
+	private("POST /api/v1/settings/search/test", a.testSearch)
 	private("GET /api/v1/voice", a.voice)
 	return mux
 }

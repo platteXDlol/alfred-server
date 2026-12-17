@@ -11,6 +11,7 @@ import (
 
 	"github.com/platteXDlol/alfred-server/internal/homeassistant"
 	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/search"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 )
 
@@ -182,4 +183,25 @@ func urlField(fields map[string]string, key string, raw json.RawMessage) setting
 		}
 	}
 	return f
+}
+
+// testSearch runs a sample query against the saved search provider; failures are ok=false with a message.
+func (a *server) testSearch(w http.ResponseWriter, r *http.Request) {
+	c, err := a.settings.Search(r.Context())
+	if errors.Is(err, settings.ErrSecretUnreadable) {
+		writeJSON(w, http.StatusOK, testResult{Message: "The stored search API key cannot be decrypted (was secret.key replaced?). Please enter the API key again."})
+		return
+	}
+	if err != nil {
+		writeInternal(w, r, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), search.TestTimeout)
+	defer cancel()
+	msg, err := search.Test(ctx, c.Kind, c.URL, c.APIKey)
+	if err != nil {
+		writeJSON(w, http.StatusOK, testResult{Message: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, testResult{OK: true, Message: msg})
 }

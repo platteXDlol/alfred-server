@@ -129,7 +129,13 @@ Deps: T12, P8.
 Search-provider interface (SearXNG, Brave, Tavily; user picks) + `/settings/search/test`;
 immediate filler phrase when the full/search path is taken; search results marked untrusted
 (actions after reading them need confirmation).
-- Given a search question, then a filler is sent within 1 s (fakes); sources are named on request.
+Decided (2026-12-17): the full model gets a `web_search(query)` tool (only when search is set up) and keeps
+streaming; on a call → filler (only if the model said nothing yet; fixed English phrases until T16) → search
+(5 results, snippets only, 5 s; test button 10 s) → second streamed call with the results marked untrusted and
+**no tools**; a failed search is told to the model, which still answers; a model that rejects tools (HTTP 400/422)
+answers without search. "Sources on request" moves to T15 (needs conversation history); the confirmation step
+moves to T20.
+- Given a search question, then a filler is sent within 1 s (fakes), even while the search still runs.
 Deps: T8, T10.
 
 **T15 Memory** – `feat/memory`
@@ -137,6 +143,7 @@ Per-person `USER.md` / `MEMORY.md` with size limits, `memory` tool (add/replace/
 `/memory/*`, `/sessions` per contract. Template: slowcore `src/memory/files.ts`, `sessions.ts`.
 - Given a full file, when the tool adds an entry that does not fit, then it errors and nothing is lost.
 Deps: T8.
+Moved from T14: sources are named on request ("what were your sources?" in a later turn).
 
 **T16 Default personality** – `feat/personality-default`
 Built-in butler system prompt using assistant name and form of address. (Presets = M1b.)
@@ -153,6 +160,12 @@ Decided: build stage in the server Dockerfile clones `alfred-web` at a pinned ta
 `pnpm build`; the Go server serves the files (one container, one port, same origin); a GitHub Action pushes
 `ghcr.io/plattexdlol/alfred-server` on a version tag, `make release` to Zot stays for the homelab.
 Deps: T1–T17, web W1.
+
+**T20 Confirm actions after untrusted content** – `feat/confirm-actions`
+From T14: when the full model gets action tools (e.g. Home Assistant), an action it wants after reading web
+results needs the owner's spoken confirmation ("Shall I really …?" → yes/no in the next turn).
+Today the answer call after a search has no tools, so nothing can act on web content.
+Deps: T14, T15 (turn history).
 
 ## Custom voices (added 2026-12-13)
 
