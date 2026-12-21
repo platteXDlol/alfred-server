@@ -24,7 +24,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 
 	r := a.do(c, "GET", "/settings", "")
 	expect(t, r, http.StatusOK, "")
-	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
 		t.Fatalf("defaults = %v", r.body)
 	}
 
@@ -32,6 +32,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	r = a.do(c, "PATCH", "/settings", `{
 		"assistantName": " Jarvis ",
 		"formOfAddress": " Master ",
+		"language": "de",
 		"models": {
 			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b "},
 			"fastModelAnswers": true,
@@ -44,7 +45,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	if strings.Contains(fmt.Sprint(r.body), leakCanary) {
 		t.Fatalf("response contains the token: %v", r.body)
 	}
-	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" {
+	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" || r.body["language"] != "de" {
 		t.Errorf("names = %v", r.body)
 	}
 	models := r.body["models"].(map[string]any)
@@ -60,9 +61,12 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	}
 
 	// Only the fields sent change; null clears a model, a URL and a secret.
-	r = a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null}, "homeAssistant": {"token": null}, "search": {"url": null}}`)
+	r = a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null}, "homeAssistant": {"token": null}, "search": {"url": null}, "language": null}`)
 	expect(t, r, http.StatusOK, "")
 	models = r.body["models"].(map[string]any)
+	if r.body["language"] != nil {
+		t.Errorf("language not cleared: %v", r.body["language"])
+	}
 	if models["fastModel"] != nil || models["textToSpeech"] == nil || models["fastModelAnswers"] != true || r.body["assistantName"] != "Jarvis" {
 		t.Errorf("after partial update = %v", r.body)
 	}
@@ -92,6 +96,9 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"homeAssistant": {"token": 42}}`, "homeAssistant.token"},
 		{`{"search": {"url": "ftp://searxng"}}`, "search.url"},
 		{`{"search": {"kind": "bing"}}`, "search.kind"},
+		{`{"language": "German"}`, "language"},
+		{`{"language": "DE"}`, "language"},
+		{`{"language": 42}`, "language"},
 		{`{"models": {"fastModel": {"providerId": "prov_nope", "model": "x"}}}`, "models.fastModel"},
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": " "}}}`, "models.fullModel"},
 		{`{"models": {"fastModel": {"providerId": "` + prov + `", "model": "x", "voice": "v"}}}`, "models.fastModel"},

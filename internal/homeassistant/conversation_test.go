@@ -40,12 +40,12 @@ func TestConverseHandled(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&got)
 			_, _ = w.Write([]byte(haReply(responseType, "Turned on the light", "")))
 		})
-		reply, handled, err := Converse(context.Background(), ts.URL+"/", leakMarker, "Turn on the kitchen light")
+		reply, handled, err := Converse(context.Background(), ts.URL+"/", leakMarker, "de", "Turn on the kitchen light")
 		if err != nil || !handled || reply != "Turned on the light" {
 			t.Fatalf("%s: Converse = %q, %v, %v", responseType, reply, handled, err)
 		}
 		// Only HA's built-in intents: HA must never hand the text to its own LLM.
-		want := map[string]string{"text": "Turn on the kitchen light", "agent_id": "conversation.home_assistant", "language": "en"}
+		want := map[string]string{"text": "Turn on the kitchen light", "agent_id": "conversation.home_assistant", "language": "de"}
 		for k, v := range want {
 			if got[k] != v {
 				t.Errorf("request %s = %q, want %q (body %v)", k, got[k], v, got)
@@ -62,7 +62,7 @@ func TestConverseNotHandled(t *testing.T) {
 	ts := fakeConversation(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(haReply("error", "Sorry, I couldn't understand that", "no_intent_match")))
 	})
-	reply, handled, err := Converse(context.Background(), ts.URL, leakMarker, "What is the meaning of life?")
+	reply, handled, err := Converse(context.Background(), ts.URL, leakMarker, "en", "What is the meaning of life?")
 	if err != nil || handled || reply != "" {
 		t.Fatalf("Converse = %q, %v, %v; want not handled", reply, handled, err)
 	}
@@ -100,7 +100,7 @@ func TestConverseFailures(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), limit)
 			defer cancel()
 			start := time.Now()
-			_, handled, err := Converse(ctx, ts.URL, leakMarker, "Turn on the light")
+			_, handled, err := Converse(ctx, ts.URL, leakMarker, "en", "Turn on the light")
 			if took := time.Since(start); took > limit+500*time.Millisecond {
 				t.Errorf("took %s", took)
 			}
@@ -112,7 +112,7 @@ func TestConverseFailures(t *testing.T) {
 }
 
 func TestConverseNotConfigured(t *testing.T) {
-	if _, _, err := Converse(context.Background(), "", "", "hi"); !errors.Is(err, ErrNotConfigured) {
+	if _, _, err := Converse(context.Background(), "", "", "en", "hi"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
 }

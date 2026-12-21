@@ -15,9 +15,12 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/search"
 )
 
-// fillers are spoken right when a search starts, so Alfred is never silent.
-// shortcut: fixed English phrases; T16 (personality) makes them match the butler.
-var fillers = []string{"Let me look that up. ", "One moment, I'll check. ", "Let me find out. "}
+// fillers are spoken right when a search starts, so Alfred is never silent; by set
+// language, English when none is set or the language has no phrases.
+var fillers = map[string][]string{
+	"en": {"Allow me to look that up. ", "One moment, I shall find out. ", "Let me consult the wider world. "},
+	"de": {"Einen Moment, ich sehe nach. ", "Gestatten Sie, dass ich nachschlage. ", "Ich erkundige mich sogleich. "},
+}
 
 var webSearchTool = llm.Tool{
 	Name:        "web_search",
@@ -62,7 +65,11 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 		return nil // answered without searching
 	}
 	if !said {
-		if err := onDelta(fillers[rand.IntN(len(fillers))]); err != nil { //nolint:gosec // choosing a phrase, not a secret
+		list := fillers[m.language]
+		if len(list) == 0 {
+			list = fillers["en"]
+		}
+		if err := onDelta(list[rand.IntN(len(list))]); err != nil { //nolint:gosec // choosing a phrase, not a secret
 			return err
 		}
 	}

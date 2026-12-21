@@ -61,6 +61,7 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 
 	got, err := s.Update(ctx, Patch{
 		FormOfAddress: ptr("Master"),
+		Language:      set("de"),
 		Models: map[Role]*ModelRef{
 			FastModel:    {ProviderID: "prov_a", Model: "llama3.2:3b"},
 			TextToSpeech: {ProviderID: "prov_a", Model: "kokoro", Voice: "bm_george"},
@@ -73,7 +74,7 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.AssistantName != "Alfred" || got.FormOfAddress != "Master" {
+	if got.AssistantName != "Alfred" || got.FormOfAddress != "Master" || got.Language == nil || *got.Language != "de" {
 		t.Errorf("names = %q, %q", got.AssistantName, got.FormOfAddress)
 	}
 	if got.Models.FastModel == nil || *got.Models.FastModel != (ModelRef{ProviderID: "prov_a", Model: "llama3.2:3b"}) {
@@ -93,12 +94,15 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	}
 
 	// Only the fast model is cleared; everything else stays.
-	got, err = s.Update(ctx, Patch{Models: map[Role]*ModelRef{FastModel: nil}, SearchKind: null()})
+	got, err = s.Update(ctx, Patch{Models: map[Role]*ModelRef{FastModel: nil}, SearchKind: null(), Language: null()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Models.FastModel != nil || got.Models.TextToSpeech == nil || !got.Models.FastModelAnswers || got.FormOfAddress != "Master" {
 		t.Errorf("after clear = %+v", got)
+	}
+	if got.Language != nil {
+		t.Errorf("language not cleared: %v", *got.Language)
 	}
 	if got.Search.Kind != nil || got.Search.URL == nil {
 		t.Errorf("search after clearing the kind = %+v", got.Search)
