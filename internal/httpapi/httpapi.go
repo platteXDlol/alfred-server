@@ -11,13 +11,14 @@ import (
 
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/memory"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turns"
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
-const ProtocolVersion = "0.4.0"
+const ProtocolVersion = "0.5.0"
 
 // maxBodyBytes caps request bodies; it also keeps huge passwords from tying up argon2.
 const maxBodyBytes = 64 << 10
@@ -29,6 +30,7 @@ type server struct {
 	devices   *device.Store
 	settings  *settings.Store
 	turns     *turns.Store
+	memory    *memory.Store
 	presence  Presence
 }
 
@@ -42,8 +44,8 @@ type Presence interface {
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, presence Presence) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, presence: presence}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, memoryStore *memory.Store, presence Presence) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, memory: memoryStore, presence: presence}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -75,6 +77,8 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("PATCH /api/v1/settings", a.updateSettings)
 	private("POST /api/v1/settings/home-assistant/test", a.testHomeAssistant)
 	private("POST /api/v1/settings/search/test", a.testSearch)
+	private("GET /api/v1/memory/{file}", a.getMemoryFile)
+	private("PUT /api/v1/memory/{file}", a.putMemoryFile)
 	private("GET /api/v1/turns", a.listTurns)
 	private("GET /api/v1/voice", a.voice)
 	return mux

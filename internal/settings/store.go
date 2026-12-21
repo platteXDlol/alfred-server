@@ -60,7 +60,8 @@ func (m *Models) slot(r Role) **ModelRef {
 type Settings struct {
 	AssistantName string  `json:"assistantName"`
 	FormOfAddress string  `json:"formOfAddress"`
-	Language      *string `json:"language"` // ISO 639-1; nil = the user's language
+	Language      *string `json:"language"`   // ISO 639-1; nil = the user's language
+	MemorySize    string  `json:"memorySize"` // small, medium or large (limits: package memory)
 	Models        Models  `json:"models"`
 	HomeAssistant struct {
 		URL      *string `json:"url"`
@@ -85,6 +86,7 @@ type Patch struct {
 	AssistantName    *string
 	FormOfAddress    *string
 	Language         Field
+	MemorySize       *string
 	Models           map[Role]*ModelRef
 	FastModelAnswers *bool
 	HAURL            Field
@@ -126,9 +128,9 @@ type querier interface {
 
 func get(ctx context.Context, q querier) (Settings, error) {
 	var st Settings
-	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language,
+	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size,
 		ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers
-		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language,
+		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize,
 		&st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers)
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
@@ -175,6 +177,7 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		assistant_name = COALESCE(?, assistant_name),
 		form_of_address = COALESCE(?, form_of_address),
 		language = CASE WHEN ? THEN ? ELSE language END,
+		memory_size = COALESCE(?, memory_size),
 		fast_model_answers = COALESCE(?, fast_model_answers),
 		ha_url = CASE WHEN ? THEN ? ELSE ha_url END,
 		ha_token_enc = CASE WHEN ? THEN ? ELSE ha_token_enc END,
@@ -182,7 +185,7 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		search_url = CASE WHEN ? THEN ? ELSE search_url END,
 		search_api_key_enc = CASE WHEN ? THEN ? ELSE search_api_key_enc END,
 		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.FastModelAnswers,
+		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.FastModelAnswers,
 		p.HAURL.Set, p.HAURL.Value,
 		p.HAToken.Set, haToken,
 		p.SearchKind.Set, p.SearchKind.Value,
