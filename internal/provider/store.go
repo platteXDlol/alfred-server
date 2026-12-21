@@ -67,7 +67,7 @@ const columns = "id, name, kind, base_url, api_key_enc IS NOT NULL"
 
 // List returns all providers ordered by creation.
 func (s *Store) List(ctx context.Context) ([]Provider, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM provider ORDER BY created_at, id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+columns+" FROM provider ORDER BY created_at, rowid") // rowid: insertion order; ids are random
 	if err != nil {
 		return nil, err
 	}

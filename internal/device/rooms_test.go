@@ -3,6 +3,7 @@ package device
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -52,5 +53,33 @@ func TestRooms(t *testing.T) {
 	}
 	if _, err := s.RenameRoom(ctx, "room_missing", "X"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("RenameRoom unknown = %v, want ErrNotFound", err)
+	}
+}
+
+// Rooms created within the same millisecond keep their creation order (not the random id order).
+func TestRoomsKeepCreationOrderWithinOneMillisecond(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	var want []string
+	for i := range 20 {
+		r, err := s.CreateRoom(ctx, fmt.Sprintf("Room %02d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, r.ID)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE room SET created_at = '2026-12-21T12:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Rooms(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range list {
+		got = append(got, r.ID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("order = %v, want creation order %v", got, want)
 	}
 }
