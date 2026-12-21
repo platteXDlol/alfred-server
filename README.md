@@ -31,8 +31,8 @@ Development: Go 1.27, golangci-lint v2 and ffmpeg (custom voices), then `make ch
 ## Release
 
 A version tag publishes the image to **ghcr.io/plattexdlol/alfred-server** (`0.2.0` and `latest`) through
-`.github/workflows/release.yml`. After the first release, set the package to public once on GitHub
-(Packages → alfred-server → Package settings → Change visibility), so the quick install needs no login.
+`.github/workflows/release.yml`. The package inherits this repository's public visibility (checked with
+v0.2.0: `docker pull` works without a login).
 
 ```sh
 git checkout main && git pull
