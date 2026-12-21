@@ -3,6 +3,7 @@ package speech
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -67,7 +68,7 @@ func TestSynthesizeRawPCM(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	format, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "kokoro", "bm_george", "Good evening.")
+	format, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "kokoro", "bm_george", nil, "Good evening.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +79,33 @@ func TestSynthesizeRawPCM(t *testing.T) {
 	}
 	if req["model"] != "kokoro" || req["input"] != "Good evening." || req["voice"] != "bm_george" || req["response_format"] != "pcm" {
 		t.Fatalf("request = %v", req)
+	}
+}
+
+// A custom voice: VoxCPM2 and CosyVoice clone it from a short recording and its words.
+func TestSynthesizeWithCustomVoice(t *testing.T) {
+	var req map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_, _ = w.Write([]byte{0, 0})
+	}))
+	defer srv.Close()
+
+	clone := &Clone{WAV: []byte("RIFF-wav"), Text: "Good evening, sir."}
+	_, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "voxcpm2", "", clone, "Hi.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = pcm.Close()
+	if req["voice_ref"] != base64.StdEncoding.EncodeToString(clone.WAV) || req["reference_text"] != clone.Text {
+		t.Fatalf("request = %v", req)
+	}
+	// retry_badcase re-renders a whole sentence, which breaks streaming.
+	if opts, _ := req["options"].(map[string]any); opts["retry_badcase"] != false {
+		t.Errorf("options = %v", req["options"])
+	}
+	if _, hasVoice := req["voice"]; hasVoice {
+		t.Errorf("a preset voice was sent with the clone: %v", req)
 	}
 }
 
@@ -92,7 +120,7 @@ func TestSynthesizeWAV(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	format, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "cosyvoice3", "", "Hi.")
+	format, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "cosyvoice3", "", nil, "Hi.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +139,7 @@ func TestSynthesizeRejectsNonPCM(t *testing.T) {
 			w.Header().Set("Content-Type", ct)
 			_, _ = w.Write([]byte(`{"error":"model not loaded"}`))
 		}))
-		_, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "m", "", "Hi.")
+		_, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "m", "", nil, "Hi.")
 		if pcm != nil {
 			_ = pcm.Close()
 		}

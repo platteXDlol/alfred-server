@@ -5,6 +5,7 @@ package speech
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,18 +60,31 @@ func Transcribe(ctx context.Context, c provider.Conn, model string, pcm []byte, 
 	return strings.TrimSpace(out.Text), nil
 }
 
+// Clone is a custom voice: a recording (WAV) and the words spoken in it.
+type Clone struct {
+	WAV  []byte
+	Text string
+}
+
 // Synthesize asks for speech of text and returns its format and the PCM samples.
+// With clone, the voice is cloned from its recording (VoxCPM2, CosyVoice) instead of a preset voice.
 // Raw PCM is streamed as it arrives; a WAV answer is read whole and unpacked.
 // The caller must close the returned reader.
-func Synthesize(ctx context.Context, c provider.Conn, model, voice, text string) (audio.Format, io.ReadCloser, error) {
+func Synthesize(ctx context.Context, c provider.Conn, model, voice string, clone *Clone, text string) (audio.Format, io.ReadCloser, error) {
 	if c.Kind != provider.OpenAI {
 		return audio.Format{}, nil, ErrNoSpeechAPI
 	}
-	req := map[string]string{"model": model, "input": text, "response_format": "pcm"}
-	if voice != "" {
+	req := map[string]any{"model": model, "input": text, "response_format": "pcm"}
+	switch {
+	case clone != nil:
+		req["voice_ref"] = base64.StdEncoding.EncodeToString(clone.WAV)
+		req["reference_text"] = clone.Text
+		// retry_badcase re-renders a whole sentence when it sounds off, which breaks streaming.
+		req["options"] = map[string]bool{"retry_badcase": false}
+	case voice != "":
 		req["voice"] = voice
 	}
-	b, _ := json.Marshal(req) // a map of strings always marshals
+	b, _ := json.Marshal(req) // strings, bools and maps of them always marshal
 	res, err := c.Do(ctx, http.MethodPost, "/v1/audio/speech", "application/json", bytes.NewReader(b))
 	if err != nil {
 		return audio.Format{}, nil, err

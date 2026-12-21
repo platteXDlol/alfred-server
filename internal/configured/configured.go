@@ -20,6 +20,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/speech"
 	"github.com/platteXDlol/alfred-server/internal/turn"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 // Settings is the part of the settings store a turn needs.
@@ -27,6 +28,12 @@ type Settings interface {
 	Get(ctx context.Context) (settings.Settings, error)
 	HomeAssistant(ctx context.Context) (settings.HAConnection, error)
 	Search(ctx context.Context) (settings.SearchConnection, error)
+}
+
+// Voices reads uploaded custom voices (voices.Store).
+type Voices interface {
+	Get(ctx context.Context, id string) (voices.Voice, error)
+	Audio(ctx context.Context, id string) ([]byte, error)
 }
 
 // Providers opens connections to stored providers.
@@ -41,6 +48,7 @@ type Models struct {
 	llmModel      string
 	ttsModel      string
 	voice         string
+	clone         *speech.Clone // custom voice; nil = the preset voice
 	system        string
 	ha            settings.HAConnection // fast paths 1 and 2; empty = not set up
 	fast          provider.Conn         // fast path 2; fastModel "" = not set
@@ -64,7 +72,7 @@ var _ turn.Models = (*Models)(nil)
 // Load reads the settings once per turn, so changes apply to the next turn.
 // A job without a model gives *turn.NotConfiguredError; with Home Assistant set up
 // the full model is optional (Answer reports it when HA did not handle the text).
-func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conversations, deviceID string) (*Models, error) {
+func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conversations, vs Voices, deviceID string) (*Models, error) {
 	s, err := st.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -108,6 +116,9 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 		*job.conn, *job.model = c, job.ref.Model
 	}
 	m.voice = s.Models.TextToSpeech.Voice
+	if id := s.Models.TextToSpeech.CustomVoiceID; id != "" {
+		m.clone = loadClone(ctx, vs, id)
+	}
 	if ref := s.Models.FastModel; ref != nil {
 		if m.fast, err = pr.Conn(ctx, ref.ProviderID); err != nil {
 			return nil, fmt.Errorf("provider of the fast model: %w", err)
@@ -212,5 +223,24 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 
 // Speak implements turn.Models.
 func (m *Models) Speak(ctx context.Context, text string) (audio.Format, io.ReadCloser, error) {
-	return speech.Synthesize(ctx, m.tts, m.ttsModel, m.voice, text)
+	return speech.Synthesize(ctx, m.tts, m.ttsModel, m.voice, m.clone, text)
+}
+
+// loadClone reads a custom voice once per turn, not per sentence. A voice that cannot be read
+// (deleted meanwhile, file lost) falls back to the preset voice: a wrong voice beats no answer.
+func loadClone(ctx context.Context, vs Voices, id string) *speech.Clone {
+	v, err := vs.Get(ctx, id)
+	if err != nil {
+		slog.Warn("custom voice unavailable; using the provider's default voice", "voice", id, "err", err)
+		return nil
+	}
+	pcm, err := vs.Audio(ctx, id)
+	if err == nil {
+		var wav []byte
+		if wav, err = audio.EncodeWAV(pcm, audio.VoiceFormat); err == nil {
+			return &speech.Clone{WAV: wav, Text: v.ReferenceText}
+		}
+	}
+	slog.Warn("custom voice recording unreadable; using the provider's default voice", "voice", id, "err", err)
+	return nil
 }
