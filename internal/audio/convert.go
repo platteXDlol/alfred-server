@@ -36,6 +36,7 @@ func Convert(ctx context.Context, src []byte) ([]byte, error) {
 	}
 	var out, stderr bytes.Buffer
 	// -t: a small, highly compressed file could decode to hours of audio; MaxConvertSeconds bounds memory.
+	//nolint:gosec // G204: fixed program and flags; the only variable is our own temp file
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", f.Name(), "-t", MaxConvertSeconds,
 		"-vn", "-ac", "1", "-ar", "24000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1")
 	cmd.Stdout, cmd.Stderr = &out, &stderr

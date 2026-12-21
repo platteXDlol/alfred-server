@@ -14,10 +14,10 @@ func clip(t *testing.T, ext string, args ...string) []byte {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "clip."+ext)
 	cmd := append([]string{"-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=6", "-ac", "2"}, args...)
-	if b, err := exec.Command("ffmpeg", append(cmd, out)...).CombinedOutput(); err != nil {
+	if b, err := exec.Command("ffmpeg", append(cmd, out)...).CombinedOutput(); err != nil { //nolint:gosec // G204: test input
 		t.Fatalf("make %s: %v\n%s", ext, err, b)
 	}
-	b, err := os.ReadFile(out)
+	b, err := os.ReadFile(out) //nolint:gosec // G304: a file this test just wrote
 	if err != nil {
 		t.Fatal(err)
 	}
