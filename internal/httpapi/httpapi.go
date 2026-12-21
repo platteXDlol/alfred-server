@@ -16,6 +16,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turns"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
@@ -33,6 +34,7 @@ type server struct {
 	turns         *turns.Store
 	memory        *memory.Store
 	conversations *conversations.Store
+	voices        *voices.Store
 	presence      Presence
 }
 
@@ -46,8 +48,8 @@ type Presence interface {
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, memoryStore *memory.Store, conversationStore *conversations.Store, presence Presence) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, memory: memoryStore, conversations: conversationStore, presence: presence}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, memoryStore *memory.Store, conversationStore *conversations.Store, voiceStore *voices.Store, presence Presence) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, memory: memoryStore, conversations: conversationStore, voices: voiceStore, presence: presence}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -85,6 +87,11 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("DELETE /api/v1/sessions", a.deleteSessions)
 	private("GET /api/v1/turns", a.listTurns)
 	private("GET /api/v1/voice", a.voice)
+	private("GET /api/v1/voices", a.listVoices)
+	private("POST /api/v1/voices", a.uploadVoice)
+	private("PATCH /api/v1/voices/{id}", a.updateVoice)
+	private("DELETE /api/v1/voices/{id}", a.deleteVoice)
+	private("GET /api/v1/voices/{id}/audio", a.voiceAudio)
 	return mux
 }
 

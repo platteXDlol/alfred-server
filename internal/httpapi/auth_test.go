@@ -23,6 +23,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turns"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 const testPassword = "correct horse battery"
@@ -34,11 +35,13 @@ type testAPI struct {
 	db       *sql.DB
 	presence *fakePresence
 	handler  http.Handler // without contract checks, for the WebSocket upgrade
+	voices   *voices.Store
 }
 
 func newTestAPI(t *testing.T) *testAPI {
 	t.Helper()
-	d, err := db.Open(context.Background(), t.TempDir())
+	dir := t.TempDir()
+	d, err := db.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +51,9 @@ func newTestAPI(t *testing.T) *testAPI {
 		t.Fatal(err)
 	}
 	presence := &fakePresence{online: map[string]bool{}}
-	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), turns.NewStore(d), memory.NewStore(d), conversations.NewStore(d), presence)
-	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence, handler: h}
+	vs := voices.NewStore(d, dir)
+	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), turns.NewStore(d), memory.NewStore(d), conversations.NewStore(d), vs, presence)
+	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence, handler: h, voices: vs}
 }
 
 // client returns an HTTP client with its own cookie jar (one browser).
@@ -284,7 +288,7 @@ func TestSecureCookieOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil, nil, nil, nil, nil))
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil, nil, nil, nil, nil, nil))
 	defer srv.Close()
 
 	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",

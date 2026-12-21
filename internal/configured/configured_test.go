@@ -2,6 +2,7 @@ package configured
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turn"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 type fakeSettings struct {
@@ -28,6 +30,22 @@ func (f fakeSettings) HomeAssistant(context.Context) (settings.HAConnection, err
 }
 func (f fakeSettings) Search(context.Context) (settings.SearchConnection, error) {
 	return f.search, nil
+}
+
+type fakeVoices map[string]voices.Voice
+
+func (f fakeVoices) Get(_ context.Context, id string) (voices.Voice, error) {
+	if v, ok := f[id]; ok {
+		return v, nil
+	}
+	return voices.Voice{}, voices.ErrNotFound
+}
+
+func (f fakeVoices) Audio(ctx context.Context, id string) ([]byte, error) {
+	if _, err := f.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	return []byte{1, 0, 2, 0}, nil
 }
 
 type fakeProviders map[string]provider.Conn
@@ -59,7 +77,7 @@ func TestMissingModel(t *testing.T) {
 	} {
 		s := complete()
 		clear(&s)
-		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}}, nil, nil, "")
+		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}}, nil, nil, nil, "")
 		if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != job {
 			t.Errorf("without %s: err = %v", job, err)
 		}
@@ -120,7 +138,7 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	m, err := Load(ctx, fakeSettings{s: complete()}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, srv.URL+"/llm", ""),
-	}, w.mem, w.conv, testDevice)
+	}, w.mem, w.conv, nil, testDevice)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +156,54 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	_ = pcm.Close()
 	if got := strings.Join(calls, " | "); got != "stt whisper | llm qwen system Hello | tts kokoro bm_george" {
 		t.Fatalf("calls = %s", got)
+	}
+}
+
+func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
+	var reqs []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		reqs = append(reqs, req)
+		_, _ = w.Write([]byte{0, 0})
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	providers := fakeProviders{"prov_audio": provider.NewConn(provider.OpenAI, srv.URL, ""), "prov_llm": {}}
+	w := newWorld(t, haNoHit)
+	vs := fakeVoices{"voice_butler": {ID: "voice_butler", ReferenceText: "Good evening, sir."}}
+	wav, _ := audio.EncodeWAV([]byte{1, 0, 2, 0}, audio.VoiceFormat)
+
+	s := complete()
+	s.Models.TextToSpeech = &settings.ModelRef{ProviderID: "prov_audio", Model: "voxcpm2", CustomVoiceID: "voice_butler"}
+	speak := func(s settings.Settings) map[string]any {
+		t.Helper()
+		reqs = nil
+		m, err := Load(ctx, fakeSettings{s: s}, providers, w.mem, w.conv, vs, testDevice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sentence := range []string{"Good evening.", "Dinner is served."} {
+			_, pcm, err := m.Speak(ctx, sentence)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = pcm.Close()
+		}
+		if len(reqs) != 2 || reqs[0]["voice_ref"] != reqs[1]["voice_ref"] {
+			t.Fatalf("requests = %v", reqs)
+		}
+		return reqs[1]
+	}
+
+	req := speak(s)
+	if req["voice_ref"] != base64.StdEncoding.EncodeToString(wav) || req["reference_text"] != "Good evening, sir." {
+		t.Errorf("request = %v", req)
+	}
+
+	// A voice that is gone (deleted during the turn) falls back to the provider's default voice.
+	s.Models.TextToSpeech.CustomVoiceID = "voice_gone"
+	if req := speak(s); req["voice_ref"] != nil || req["voice"] != nil {
+		t.Errorf("fallback request = %v", req)
 	}
 }

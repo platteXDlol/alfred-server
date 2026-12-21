@@ -14,6 +14,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/search"
 	"github.com/platteXDlol/alfred-server/internal/settings"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 func (a *server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -176,10 +177,23 @@ func (a *server) modelChoices(r *http.Request, fields map[string]string, raw map
 			fields[key] = "Choose a model."
 		case ref.Voice != "" && role != settings.TextToSpeech:
 			fields[key] = "Only text to speech has a voice."
+		case ref.CustomVoiceID != "" && role != settings.TextToSpeech:
+			fields[key] = "Only text to speech has a custom voice."
+		case ref.CustomVoiceID != "" && ref.Voice != "":
+			fields[key] = "Choose either a voice or a custom voice."
 		case ref.ContextTokens != 0 && role != settings.FastModel && role != settings.FullModel:
 			fields[key] = "Only the fast and the full model have a context size."
 		case ref.ContextTokens != 0 && (ref.ContextTokens < 512 || ref.ContextTokens > 2000000):
 			fields[key] = "The context size must be 512 to 2000000 tokens, or empty to detect it."
+		}
+		if ref.CustomVoiceID != "" && fields[key] == "" {
+			// shortcut: a voice deleted between this check and the update gives a 500 (FK), rare enough to accept.
+			switch _, err := a.voices.Get(r.Context(), ref.CustomVoiceID); {
+			case errors.Is(err, voices.ErrNotFound):
+				fields[key] = "No such custom voice."
+			case err != nil:
+				fields[key] = "Could not check the custom voice. Try again."
+			}
 		}
 		models[role] = &ref
 	}

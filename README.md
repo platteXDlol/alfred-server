@@ -19,7 +19,7 @@ WebSocket upgrades; the voice WebSocket only accepts an `Origin` equal to that h
 
 Forgot the password? `docker compose exec alfred-server /alfred-server reset-password`.
 
-Development: Go 1.27 and golangci-lint v2, then `make check`.
+Development: Go 1.27, golangci-lint v2 and ffmpeg (custom voices), then `make check`.
 
 ## Release (manual)
 

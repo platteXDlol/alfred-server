@@ -27,6 +27,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turn"
 	"github.com/platteXDlol/alfred-server/internal/turns"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -87,11 +88,12 @@ func run(ctx context.Context) error {
 	turnsStore := turns.NewStore(database)
 	memoryStore := memory.NewStore(database)
 	conversationStore := conversations.NewStore(database)
+	voiceStore := voices.NewStore(database, dir)
 	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
 		st, err := settingsStore.Get(ctx)
 		return st.AssistantName, err
 	}, func(ctx context.Context, deviceID string) (turn.Models, error) {
-		return configured.Load(ctx, settingsStore, providers, memoryStore, conversationStore, deviceID)
+		return configured.Load(ctx, settingsStore, providers, memoryStore, conversationStore, voiceStore, deviceID)
 	})
 	link.OnTurn = func(deviceID string, r turn.Record) {
 		// Own context: a turn cut off by barge-in is still stored.
@@ -122,7 +124,7 @@ func run(ctx context.Context) error {
 		cancel()
 		linkErr <- err
 	}()
-	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, link))
+	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, voiceStore, link))
 	cancel()
 	return errors.Join(httpErr, <-linkErr)
 }

@@ -204,7 +204,7 @@ func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, 
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
 		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),
-	}, w.mem, w.conv, testDevice)
+	}, w.mem, w.conv, nil, testDevice)
 }
 
 func runTurn(t *testing.T, m *Models) (*sink, time.Duration, error) {
