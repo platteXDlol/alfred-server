@@ -24,7 +24,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 
 	r := a.do(c, "GET", "/settings", "")
 	expect(t, r, http.StatusOK, "")
-	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> memorySize:small models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> memorySize:small models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>] sessionIdleMinutes:15]"; fmt.Sprint(r.body) != want {
 		t.Fatalf("defaults = %v", r.body)
 	}
 
@@ -34,8 +34,9 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 		"formOfAddress": " Master ",
 		"language": "de",
 		"memorySize": "medium",
+		"sessionIdleMinutes": 30,
 		"models": {
-			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b "},
+			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b ", "contextTokens": 4096},
 			"fastModelAnswers": true,
 			"textToSpeech": {"providerId": "`+prov+`", "model": "kokoro", "voice": "bm_george"}
 		},
@@ -46,11 +47,11 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	if strings.Contains(fmt.Sprint(r.body), leakCanary) {
 		t.Fatalf("response contains the token: %v", r.body)
 	}
-	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" || r.body["language"] != "de" || r.body["memorySize"] != "medium" {
+	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" || r.body["language"] != "de" || r.body["memorySize"] != "medium" || r.body["sessionIdleMinutes"] != 30.0 {
 		t.Errorf("names = %v", r.body)
 	}
 	models := r.body["models"].(map[string]any)
-	if fmt.Sprint(models["fastModel"]) != "map[model:llama3.2:3b providerId:"+prov+"]" ||
+	if fmt.Sprint(models["fastModel"]) != "map[contextTokens:4096 model:llama3.2:3b providerId:"+prov+"]" ||
 		fmt.Sprint(models["textToSpeech"]) != "map[model:kokoro providerId:"+prov+" voice:bm_george]" {
 		t.Errorf("models = %v", models)
 	}
@@ -102,6 +103,13 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"language": 42}`, "language"},
 		{`{"memorySize": "huge"}`, "memorySize"},
 		{`{"memorySize": null}`, "memorySize"},
+		{`{"sessionIdleMinutes": 0}`, "sessionIdleMinutes"},
+		{`{"sessionIdleMinutes": 121}`, "sessionIdleMinutes"},
+		{`{"sessionIdleMinutes": 1.5}`, "sessionIdleMinutes"},
+		{`{"sessionIdleMinutes": null}`, "sessionIdleMinutes"},
+		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": "x", "contextTokens": 511}}}`, "models.fullModel"},
+		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": "x", "contextTokens": 2000001}}}`, "models.fullModel"},
+		{`{"models": {"speechToText": {"providerId": "` + prov + `", "model": "x", "contextTokens": 4096}}}`, "models.speechToText"},
 		{`{"models": {"fastModel": {"providerId": "prov_nope", "model": "x"}}}`, "models.fastModel"},
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": " "}}}`, "models.fullModel"},
 		{`{"models": {"fastModel": {"providerId": "` + prov + `", "model": "x", "voice": "v"}}}`, "models.fastModel"},

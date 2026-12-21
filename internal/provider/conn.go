@@ -30,6 +30,9 @@ type Conn struct {
 	key  string
 }
 
+// BaseURL is the provider's base URL as configured.
+func (c Conn) BaseURL() string { return c.base }
+
 // NewConn returns a Conn; an empty apiKey sends no key.
 func NewConn(kind Kind, baseURL, apiKey string) Conn {
 	return Conn{Kind: kind, base: normalizeBaseURL(baseURL), key: apiKey}

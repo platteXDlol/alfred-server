@@ -64,7 +64,7 @@ func (se *session) startTurn(ctx context.Context, pcm []byte, f audio.Format) {
 	go func(done chan struct{}) {
 		defer close(done)
 		sink := &deviceSink{c: se.c}
-		models, err := se.s.models(ctx)
+		models, err := se.s.models(ctx, se.deviceID)
 		if err != nil {
 			turn.Fail(sink, err)
 			return

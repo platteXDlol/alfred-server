@@ -14,7 +14,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/wyoming"
 )
 
-func noModels(context.Context) (turn.Models, error) {
+func noModels(context.Context, string) (turn.Models, error) {
 	return nil, &turn.NotConfiguredError{Job: "full model"}
 }
 
@@ -65,7 +65,7 @@ func (b *blockingAudio) Read(p []byte) (int, error) {
 func (b *blockingAudio) Close() error { return nil }
 
 func withModels(m turn.Models) func(*Server) {
-	return func(s *Server) { s.models = func(context.Context) (turn.Models, error) { return m, nil } }
+	return func(s *Server) { s.models = func(context.Context, string) (turn.Models, error) { return m, nil } }
 }
 
 var mic = map[string]int{"rate": 16000, "width": 2, "channels": 1}
@@ -117,6 +117,26 @@ func connect(t *testing.T, opts ...func(*Server)) (*harness, *client) {
 	c.hello("tok-desk", "0.1.0")
 	c.welcome()
 	return h, c
+}
+
+// The models of a turn are loaded for the device that spoke (its conversation, T15b).
+func TestModelsGetTheDeviceID(t *testing.T) {
+	ids := make(chan string, 1)
+	_, c := connect(t, func(s *Server) {
+		s.models = func(_ context.Context, deviceID string) (turn.Models, error) {
+			ids <- deviceID
+			return nil, &turn.NotConfiguredError{Job: "full model"}
+		}
+	})
+	c.record(true)
+	select {
+	case id := <-ids:
+		if id != "dev_desk" {
+			t.Fatalf("device ID = %q", id)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("models not loaded")
+	}
 }
 
 // onTurn collects the records the server hands to OnTurn.

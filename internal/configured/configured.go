@@ -9,9 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
+	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
+	"github.com/platteXDlol/alfred-server/internal/conversations"
 	"github.com/platteXDlol/alfred-server/internal/homeassistant"
+	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/speech"
@@ -46,6 +50,12 @@ type Models struct {
 	language      string                    // set answer language; "" = the user's
 	mem           Memory                    // memory tool of the full model
 	memory        string                    // memory part of the full model's system prompt
+	conv          Conversations             // where the exchanges of this device are stored
+	deviceID      string
+	idle          time.Duration          // a conversation ends after this much silence
+	contextTokens int                    // of the full model
+	history       []llm.Message          // earlier exchanges of the conversation, within the budget
+	sources       []conversations.Source // web pages of this turn's answer
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -53,12 +63,12 @@ var _ turn.Models = (*Models)(nil)
 // Load reads the settings once per turn, so changes apply to the next turn.
 // A job without a model gives *turn.NotConfiguredError; with Home Assistant set up
 // the full model is optional (Answer reports it when HA did not handle the text).
-func Load(ctx context.Context, st Settings, pr Providers, mem Memory) (*Models, error) {
+func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conversations, deviceID string) (*Models, error) {
 	s, err := st.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	m := &Models{system: systemPrompt(s)}
+	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute}
 	if s.Language != nil {
 		m.language = *s.Language
 	}
@@ -109,6 +119,13 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory) (*Models, 
 			return nil, err
 		}
 		m.mem = mem
+		ref := s.Models.FullModel
+		m.contextTokens = contextSize(ctx, m.llm, m.llm.BaseURL()+"|"+ref.Model, ref.Model, ref.ContextTokens)
+		es, err := conv.Current(ctx, deviceID, time.Now(), m.idle)
+		if err != nil {
+			return nil, err
+		}
+		m.history = fitHistory(es, m.system+m.memory, m.contextTokens)
 	}
 	return m, nil
 }
@@ -143,10 +160,31 @@ func (m *Models) Transcribe(ctx context.Context, pcm []byte, f audio.Format) (st
 
 func (m *Models) haReady() bool { return m.ha.URL != "" && m.ha.Token != "" }
 
-// Answer implements turn.Models; every turn stands alone (no history yet).
+// Answer implements turn.Models and stores the exchange (also a cut-off one), so the
+// full model can follow up within the conversation.
+func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
+	at := time.Now()
+	var said strings.Builder
+	path, err := m.route(ctx, user, func(d string) error {
+		said.WriteString(d)
+		return onDelta(d)
+	})
+	if answer := strings.TrimSpace(said.String()); path != "" && answer != "" {
+		// Own context: a turn cut off by barge-in is still stored.
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		e := conversations.Exchange{At: at, Path: path, User: user, Answer: answer, Sources: m.sources}
+		if err := m.conv.Add(sctx, m.deviceID, m.idle, e); err != nil {
+			slog.Warn("could not store the exchange", "device", m.deviceID, "err", err)
+		}
+		cancel()
+	}
+	return path, err
+}
+
+// route picks who answers.
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
-func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
+func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
 	if m.haReady() {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
 		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), user)
