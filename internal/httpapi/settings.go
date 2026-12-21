@@ -35,6 +35,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		AssistantName *string                    `json:"assistantName"`
 		FormOfAddress *string                    `json:"formOfAddress"`
 		Language      json.RawMessage            `json:"language"`
+		MemorySize    json.RawMessage            `json:"memorySize"`
 		Models        map[string]json.RawMessage `json:"models"`
 		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
 		Search        map[string]json.RawMessage `json:"search"`
@@ -79,6 +80,12 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if l := p.Language.Value; l != nil && !languageCode.MatchString(*l) {
 		fields["language"] = "Use a two-letter language code like de or en, or null for the user's language."
 	}
+	if in.MemorySize != nil {
+		if json.Unmarshal(in.MemorySize, &p.MemorySize) != nil || p.MemorySize == nil ||
+			(*p.MemorySize != "small" && *p.MemorySize != "medium" && *p.MemorySize != "large") {
+			fields["memorySize"] = "Must be small, medium or large."
+		}
+	}
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
 		fields["search.kind"] = "Must be searxng, brave, tavily or null."
 	}
@@ -86,7 +93,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return

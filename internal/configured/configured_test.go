@@ -59,7 +59,7 @@ func TestMissingModel(t *testing.T) {
 	} {
 		s := complete()
 		clear(&s)
-		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}})
+		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}}, nil)
 		if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != job {
 			t.Errorf("without %s: err = %v", job, err)
 		}
@@ -119,7 +119,7 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	m, err := Load(ctx, fakeSettings{s: complete()}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, srv.URL+"/llm", ""),
-	})
+	}, newWorld(t, haNoHit).mem)
 	if err != nil {
 		t.Fatal(err)
 	}

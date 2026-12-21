@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.4.0
+  version: 0.5.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -449,6 +449,7 @@ paths:
                 assistantName: Alfred
                 formOfAddress: Master
                 language: null
+                memorySize: small
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -477,6 +478,7 @@ paths:
                 assistantName: Alfred
                 formOfAddress: Sir
                 language: de
+                memorySize: medium
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -537,8 +539,9 @@ paths:
                 file: user
                 content: "# Bruce\n\n- Prefers to be called Master.\n- Wakes up at 6:30 on weekdays.\n- Drinks his coffee black.\n"
                 sizeBytes: 99
-                limitBytes: 16384
+                limitBytes: 1375
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
     put:
       operationId: putMemoryFile
       tags: [memory]
@@ -562,14 +565,16 @@ paths:
                 file: memory
                 content: "# Memory\n\n- 2026-12-06: Car is due for service in January.\n- Alfred reminds Bruce to water the plants on Sundays.\n"
                 sizeBytes: 114
-                limitBytes: 16384
+                limitBytes: 2200
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "413":
-          description: Content exceeds the size limit; nothing was changed
+          description: Content exceeds the size limit and is larger than the stored file (a file over a lowered limit may still shrink); nothing was changed
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-              example: { code: too_large, message: "MEMORY.md would be 17020 bytes; the limit is 16384. Nothing was saved." }
+              example: { code: too_large, message: "MEMORY.md would be 2310 bytes; the limit is 2200. Nothing was saved." }
 
   /memory/export:
     get:
@@ -941,7 +946,7 @@ components:
 
     Settings:
       type: object
-      required: [assistantName, formOfAddress, language, models, homeAssistant, search]
+      required: [assistantName, formOfAddress, language, memorySize, models, homeAssistant, search]
       properties:
         assistantName: { type: string, examples: [Alfred] }
         formOfAddress: { type: string, examples: [Master] }
@@ -952,6 +957,14 @@ components:
           description: >-
             Answer language as an ISO 639-1 code (e.g. de, en); null = answer in the language the user
             speaks. A set language also applies to Home Assistant's intents and the filler phrases.
+        memorySize:
+          type: string
+          enum: [small, medium, large]
+          examples: [small]
+          description: >-
+            Size limit of the memory files, sent to the full model in every turn: small = USER.md 1375 and
+            MEMORY.md 2200 bytes, medium = twice, large = four times. Lowering it deletes nothing: a larger
+            file stays and can only shrink until it fits.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
@@ -996,6 +1009,14 @@ components:
           description: >-
             Answer language as an ISO 639-1 code (e.g. de, en); null = answer in the language the user
             speaks. A set language also applies to Home Assistant's intents and the filler phrases.
+        memorySize:
+          type: string
+          enum: [small, medium, large]
+          examples: [small]
+          description: >-
+            Size limit of the memory files, sent to the full model in every turn: small = USER.md 1375 and
+            MEMORY.md 2200 bytes, medium = twice, large = four times. Lowering it deletes nothing: a larger
+            file stays and can only shrink until it fits.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
@@ -1024,8 +1045,8 @@ components:
       properties:
         file: { type: string, enum: [user, memory] }
         content: { type: string }
-        sizeBytes: { type: integer, minimum: 0 }
-        limitBytes: { type: integer, minimum: 1 }
+        sizeBytes: { type: integer, minimum: 0, description: "Can exceed limitBytes after the owner lowered memorySize" }
+        limitBytes: { type: integer, minimum: 1, description: "From Settings.memorySize" }
 
     Turn:
       type: object

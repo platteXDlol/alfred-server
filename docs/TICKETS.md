@@ -138,12 +138,24 @@ moves to T20.
 - Given a search question, then a filler is sent within 1 s (fakes), even while the search still runs.
 Deps: T8, T10.
 
-**T15 Memory** – `feat/memory`
-Per-person `USER.md` / `MEMORY.md` with size limits, `memory` tool (add/replace/remove), session search,
-`/memory/*`, `/sessions` per contract. Template: slowcore `src/memory/files.ts`, `sessions.ts`.
+**T15 Memory** – split into T15a and T15b (decided 2026-12-21: one PR each, reviewable).
+Template: slowcore `src/memory/files.ts`, `sessions.ts`.
+
+**T15a Memory files** – `feat/memory`
+`USER.md` / `MEMORY.md` of the (single, v1) person in SQLite, `GET`/`PUT /memory/{file}`, `memory` tool
+(add/replace/remove) for the full model, both files in its system prompt every turn.
+Decided (2026-12-21): size is the setting `memorySize` (contract v0.5.0, P13): small (default; USER.md 1375,
+MEMORY.md 2200 bytes), medium ×2, large ×4; lowering deletes nothing – a larger file stays and only shrinks.
+One line = one entry (`- …`); replace/remove need text that matches exactly one line. Full model only (the fast
+model stays small). One tool round: memory and web_search run, then the answer call has no tools – memory is
+written before any web page is read.
 - Given a full file, when the tool adds an entry that does not fit, then it errors and nothing is lost.
-Deps: T8.
+Deps: T8, P13.
+
+**T15b Conversations** – `feat/sessions`
+History within a session (follow-up questions), session search tool, `DELETE /sessions`, `/memory/export`.
 Moved from T14: sources are named on request ("what were your sources?" in a later turn).
+Deps: T15a.
 
 **T16 Default personality** – `feat/personality-default`
 Built-in butler system prompt using assistant name and form of address. (Presets = M1b.)

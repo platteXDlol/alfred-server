@@ -24,7 +24,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 
 	r := a.do(c, "GET", "/settings", "")
 	expect(t, r, http.StatusOK, "")
-	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> memorySize:small models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] search:map[hasApiKey:false kind:<nil> url:<nil>]]"; fmt.Sprint(r.body) != want {
 		t.Fatalf("defaults = %v", r.body)
 	}
 
@@ -33,6 +33,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 		"assistantName": " Jarvis ",
 		"formOfAddress": " Master ",
 		"language": "de",
+		"memorySize": "medium",
 		"models": {
 			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b "},
 			"fastModelAnswers": true,
@@ -45,7 +46,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	if strings.Contains(fmt.Sprint(r.body), leakCanary) {
 		t.Fatalf("response contains the token: %v", r.body)
 	}
-	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" || r.body["language"] != "de" {
+	if r.body["assistantName"] != "Jarvis" || r.body["formOfAddress"] != "Master" || r.body["language"] != "de" || r.body["memorySize"] != "medium" {
 		t.Errorf("names = %v", r.body)
 	}
 	models := r.body["models"].(map[string]any)
@@ -99,6 +100,8 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"language": "German"}`, "language"},
 		{`{"language": "DE"}`, "language"},
 		{`{"language": 42}`, "language"},
+		{`{"memorySize": "huge"}`, "memorySize"},
+		{`{"memorySize": null}`, "memorySize"},
 		{`{"models": {"fastModel": {"providerId": "prov_nope", "model": "x"}}}`, "models.fastModel"},
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": " "}}}`, "models.fullModel"},
 		{`{"models": {"fastModel": {"providerId": "` + prov + `", "model": "x", "voice": "v"}}}`, "models.fastModel"},
