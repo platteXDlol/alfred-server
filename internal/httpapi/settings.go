@@ -36,6 +36,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		FormOfAddress *string                    `json:"formOfAddress"`
 		Language      json.RawMessage            `json:"language"`
 		MemorySize    json.RawMessage            `json:"memorySize"`
+		SessionIdle   json.RawMessage            `json:"sessionIdleMinutes"`
 		Models        map[string]json.RawMessage `json:"models"`
 		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
 		Search        map[string]json.RawMessage `json:"search"`
@@ -86,6 +87,12 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			fields["memorySize"] = "Must be small, medium or large."
 		}
 	}
+	if in.SessionIdle != nil {
+		if json.Unmarshal(in.SessionIdle, &p.SessionIdleMinutes) != nil || p.SessionIdleMinutes == nil ||
+			*p.SessionIdleMinutes < 1 || *p.SessionIdleMinutes > 120 {
+			fields["sessionIdleMinutes"] = "Must be a whole number of minutes from 1 to 120."
+		}
+	}
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
 		fields["search.kind"] = "Must be searxng, brave, tavily or null."
 	}
@@ -93,7 +100,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
@@ -169,6 +176,10 @@ func (a *server) modelChoices(r *http.Request, fields map[string]string, raw map
 			fields[key] = "Choose a model."
 		case ref.Voice != "" && role != settings.TextToSpeech:
 			fields[key] = "Only text to speech has a voice."
+		case ref.ContextTokens != 0 && role != settings.FastModel && role != settings.FullModel:
+			fields[key] = "Only the fast and the full model have a context size."
+		case ref.ContextTokens != 0 && (ref.ContextTokens < 512 || ref.ContextTokens > 2000000):
+			fields[key] = "The context size must be 512 to 2000000 tokens, or empty to detect it."
 		}
 		models[role] = &ref
 	}

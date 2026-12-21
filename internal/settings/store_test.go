@@ -48,7 +48,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small"}
+	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small", SessionIdleMinutes: 15}
 	if got != want {
 		t.Fatalf("Get = %+v, want %+v", got, want)
 	}
@@ -60,11 +60,12 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	addProvider(t, d, "prov_a")
 
 	got, err := s.Update(ctx, Patch{
-		FormOfAddress: ptr("Master"),
-		Language:      set("de"),
-		MemorySize:    ptr("large"),
+		FormOfAddress:      ptr("Master"),
+		Language:           set("de"),
+		MemorySize:         ptr("large"),
+		SessionIdleMinutes: ptr(30),
 		Models: map[Role]*ModelRef{
-			FastModel:    {ProviderID: "prov_a", Model: "llama3.2:3b"},
+			FastModel:    {ProviderID: "prov_a", Model: "llama3.2:3b", ContextTokens: 4096},
 			TextToSpeech: {ProviderID: "prov_a", Model: "kokoro", Voice: "bm_george"},
 		},
 		FastModelAnswers: ptr(true),
@@ -78,7 +79,7 @@ func TestUpdateChangesOnlyWhatIsSet(t *testing.T) {
 	if got.AssistantName != "Alfred" || got.FormOfAddress != "Master" || got.Language == nil || *got.Language != "de" || got.MemorySize != "large" {
 		t.Errorf("names = %q, %q", got.AssistantName, got.FormOfAddress)
 	}
-	if got.Models.FastModel == nil || *got.Models.FastModel != (ModelRef{ProviderID: "prov_a", Model: "llama3.2:3b"}) {
+	if got.Models.FastModel == nil || *got.Models.FastModel != (ModelRef{ProviderID: "prov_a", Model: "llama3.2:3b", ContextTokens: 4096}) || got.SessionIdleMinutes != 30 {
 		t.Errorf("fastModel = %+v", got.Models.FastModel)
 	}
 	if got.Models.TextToSpeech == nil || got.Models.TextToSpeech.Voice != "bm_george" {

@@ -31,6 +31,8 @@ type ModelRef struct {
 	ProviderID string `json:"providerId"`
 	Model      string `json:"model"`
 	Voice      string `json:"voice,omitempty"`
+	// ContextTokens is the LLM's context size; 0 = detect it from the provider.
+	ContextTokens int `json:"contextTokens,omitempty"`
 }
 
 // Models holds the choice per role; nil means not set.
@@ -58,12 +60,13 @@ func (m *Models) slot(r Role) **ModelRef {
 
 // Settings is what the API returns; secrets only appear as Has… flags.
 type Settings struct {
-	AssistantName string  `json:"assistantName"`
-	FormOfAddress string  `json:"formOfAddress"`
-	Language      *string `json:"language"`   // ISO 639-1; nil = the user's language
-	MemorySize    string  `json:"memorySize"` // small, medium or large (limits: package memory)
-	Models        Models  `json:"models"`
-	HomeAssistant struct {
+	AssistantName      string  `json:"assistantName"`
+	FormOfAddress      string  `json:"formOfAddress"`
+	Language           *string `json:"language"`           // ISO 639-1; nil = the user's language
+	MemorySize         string  `json:"memorySize"`         // small, medium or large (limits: package memory)
+	SessionIdleMinutes int     `json:"sessionIdleMinutes"` // a device's conversation ends after this much silence
+	Models             Models  `json:"models"`
+	HomeAssistant      struct {
 		URL      *string `json:"url"`
 		HasToken bool    `json:"hasToken"`
 	} `json:"homeAssistant"`
@@ -83,17 +86,18 @@ type Field struct {
 // Patch changes settings; nil pointers and unset fields stay. A role present in
 // Models is replaced (nil clears it). An empty secret removes it.
 type Patch struct {
-	AssistantName    *string
-	FormOfAddress    *string
-	Language         Field
-	MemorySize       *string
-	Models           map[Role]*ModelRef
-	FastModelAnswers *bool
-	HAURL            Field
-	HAToken          Field
-	SearchKind       Field
-	SearchURL        Field
-	SearchAPIKey     Field
+	AssistantName      *string
+	FormOfAddress      *string
+	Language           Field
+	MemorySize         *string
+	SessionIdleMinutes *int
+	Models             map[Role]*ModelRef
+	FastModelAnswers   *bool
+	HAURL              Field
+	HAToken            Field
+	SearchKind         Field
+	SearchURL          Field
+	SearchAPIKey       Field
 }
 
 // UnknownProviderError lists the roles whose provider does not exist.
@@ -128,14 +132,14 @@ type querier interface {
 
 func get(ctx context.Context, q querier) (Settings, error) {
 	var st Settings
-	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size,
+	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size, session_idle_minutes,
 		ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers
-		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize,
+		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize, &st.SessionIdleMinutes,
 		&st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers)
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice FROM model_choice")
+	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice, context_tokens FROM model_choice")
 	if err != nil {
 		return Settings{}, err
 	}
@@ -144,10 +148,11 @@ func get(ctx context.Context, q querier) (Settings, error) {
 		var role Role
 		var ref ModelRef
 		var voice sql.NullString
-		if err := rows.Scan(&role, &ref.ProviderID, &ref.Model, &voice); err != nil {
+		var ctxTokens sql.NullInt64
+		if err := rows.Scan(&role, &ref.ProviderID, &ref.Model, &voice, &ctxTokens); err != nil {
 			return Settings{}, err
 		}
-		ref.Voice = voice.String
+		ref.Voice, ref.ContextTokens = voice.String, int(ctxTokens.Int64)
 		*st.Models.slot(role) = &ref
 	}
 	return st, rows.Err()
@@ -178,6 +183,7 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		form_of_address = COALESCE(?, form_of_address),
 		language = CASE WHEN ? THEN ? ELSE language END,
 		memory_size = COALESCE(?, memory_size),
+		session_idle_minutes = COALESCE(?, session_idle_minutes),
 		fast_model_answers = COALESCE(?, fast_model_answers),
 		ha_url = CASE WHEN ? THEN ? ELSE ha_url END,
 		ha_token_enc = CASE WHEN ? THEN ? ELSE ha_token_enc END,
@@ -185,7 +191,7 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		search_url = CASE WHEN ? THEN ? ELSE search_url END,
 		search_api_key_enc = CASE WHEN ? THEN ? ELSE search_api_key_enc END,
 		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.FastModelAnswers,
+		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.SessionIdleMinutes, p.FastModelAnswers,
 		p.HAURL.Set, p.HAURL.Value,
 		p.HAToken.Set, haToken,
 		p.SearchKind.Set, p.SearchKind.Value,
@@ -222,9 +228,11 @@ func setModels(ctx context.Context, tx *sql.Tx, models map[Role]*ModelRef) error
 			continue
 		}
 		voice := sql.NullString{String: ref.Voice, Valid: ref.Voice != ""}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO model_choice (role, provider_id, model, voice) VALUES (?, ?, ?, ?)
-			ON CONFLICT (role) DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model, voice = excluded.voice`,
-			role, ref.ProviderID, ref.Model, voice); err != nil {
+		ctxTokens := sql.NullInt64{Int64: int64(ref.ContextTokens), Valid: ref.ContextTokens != 0}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO model_choice (role, provider_id, model, voice, context_tokens) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (role) DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model, voice = excluded.voice,
+			context_tokens = excluded.context_tokens`,
+			role, ref.ProviderID, ref.Model, voice, ctxTokens); err != nil {
 			return fmt.Errorf("set %s: %w", role, err)
 		}
 	}

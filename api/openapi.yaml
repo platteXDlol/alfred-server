@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.5.0
+  version: 0.6.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -450,10 +450,11 @@ paths:
                 formOfAddress: Master
                 language: null
                 memorySize: small
+                sessionIdleMinutes: 15
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
-                  fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
+                  fastModel: { providerId: prov_ollama, model: "llama3.2:3b", contextTokens: 4096 }
                   fastModelAnswers: true
                   fullModel: { providerId: prov_anthropic, model: claude-sonnet-4-5 }
                 homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
@@ -479,6 +480,7 @@ paths:
                 formOfAddress: Sir
                 language: de
                 memorySize: medium
+                sessionIdleMinutes: 30
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -581,6 +583,7 @@ paths:
       operationId: exportMemory
       tags: [memory]
       summary: Export memory files and conversation history
+      description: "Zip with `USER.md`, `MEMORY.md` and `conversations.json` (all stored conversations with their exchanges and sources)."
       responses:
         "200":
           description: Export archive
@@ -594,6 +597,7 @@ paths:
       operationId: deleteSessions
       tags: [memory]
       summary: Delete all stored conversations (memory files stay)
+      description: Also deletes the voice turns (`/turns`), because they contain what was said. USER.md and MEMORY.md stay.
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -885,6 +889,14 @@ components:
         providerId: { type: string }
         model: { type: string }
         voice: { type: string, description: Only for text-to-speech }
+        contextTokens:
+          type: integer
+          minimum: 512
+          maximum: 2000000
+          examples: [8192]
+          description: >-
+            Only for fastModel and fullModel: context size in tokens, the budget for prompt, memory and
+            conversation history. Omitted = the server detects it from the provider (8192 if it cannot).
         customVoiceId:
           type: string
           description: |
@@ -946,7 +958,7 @@ components:
 
     Settings:
       type: object
-      required: [assistantName, formOfAddress, language, memorySize, models, homeAssistant, search]
+      required: [assistantName, formOfAddress, language, memorySize, sessionIdleMinutes, models, homeAssistant, search]
       properties:
         assistantName: { type: string, examples: [Alfred] }
         formOfAddress: { type: string, examples: [Master] }
@@ -965,6 +977,14 @@ components:
             Size limit of the memory files, sent to the full model in every turn: small = USER.md 1375 and
             MEMORY.md 2200 bytes, medium = twice, large = four times. Lowering it deletes nothing: a larger
             file stays and can only shrink until it fits.
+        sessionIdleMinutes:
+          type: integer
+          minimum: 1
+          maximum: 120
+          examples: [15]
+          description: >-
+            A conversation with a device ends after this many minutes of silence; the next turn starts a new
+            one. Within a conversation the full model sees the earlier exchanges.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
@@ -1017,6 +1037,14 @@ components:
             Size limit of the memory files, sent to the full model in every turn: small = USER.md 1375 and
             MEMORY.md 2200 bytes, medium = twice, large = four times. Lowering it deletes nothing: a larger
             file stays and can only shrink until it fits.
+        sessionIdleMinutes:
+          type: integer
+          minimum: 1
+          maximum: 120
+          examples: [15]
+          description: >-
+            A conversation with a device ends after this many minutes of silence; the next turn starts a new
+            one. Within a conversation the full model sees the earlier exchanges.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
