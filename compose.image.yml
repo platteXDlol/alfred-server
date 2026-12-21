@@ -1,0 +1,26 @@
+# Quick install (docs/QUICK-INSTALL.md): docker compose -f compose.image.yml up -d
+# Alfred with its dashboard on http://localhost:8080, plus Speaches for local speech to text
+# and text to speech. Bring a language model yourself (Ollama, or a cloud provider with a key).
+services:
+  alfred-server:
+    image: ghcr.io/plattexdlol/alfred-server:latest # pin a version (e.g. :0.2.0) to update on purpose
+    ports:
+      - "8080:8080" # dashboard and API
+      - "10700:10700" # devices (Wyoming TCP)
+    volumes:
+      - alfred-data:/data # database and secret.key: back up this volume
+    restart: unless-stopped
+
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    # Alfred reaches it as http://speaches:8000/v1 inside this compose network. The port is only
+    # published on this machine, for downloading models (docs/QUICK-INSTALL.md, step 2).
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - speaches-models:/home/ubuntu/.cache/huggingface/hub
+    restart: unless-stopped
+
+volumes:
+  alfred-data:
+  speaches-models:

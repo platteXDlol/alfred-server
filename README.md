@@ -9,9 +9,16 @@ Status: **M1a in progress** – health, first-time setup, owner login, AI provid
 
 ## Run
 
+**Quick install** with the published image, the dashboard and local speech: [docs/QUICK-INSTALL.md](docs/QUICK-INSTALL.md).
+
+From source:
+
 ```sh
-docker compose up --build        # http://localhost:8080/api/v1/health, devices connect to port 10700
+docker compose up --build        # dashboard on http://localhost:8080, devices connect to port 10700
 ```
+
+The image contains the dashboard ([alfred-web](https://github.com/platteXDlol/alfred-web) at the tag in
+`ARG WEB_VERSION` of the Dockerfile), served next to `/api`.
 
 Data (SQLite database and `secret.key`) lives in the `alfred-data` volume at `/data`; back up that volume.
 Behind a reverse proxy (Traefik, Caddy): pass the original `Host` header through (their default) and allow
@@ -21,16 +28,26 @@ Forgot the password? `docker compose exec alfred-server /alfred-server reset-pas
 
 Development: Go 1.27, golangci-lint v2 and ffmpeg (custom voices), then `make check`.
 
-## Release (manual)
+## Release
 
-Images go to the owner's Zot registry in the LAN (`zot.lab.homelab`, HTTPS with the homelab CA).
+A version tag publishes the image to **ghcr.io/plattexdlol/alfred-server** (`0.2.0` and `latest`) through
+`.github/workflows/release.yml`. After the first release, set the package to public once on GitHub
+(Packages → alfred-server → Package settings → Change visibility), so the quick install needs no login.
+
+```sh
+git checkout main && git pull
+git tag -a v0.2.0 -m "alfred-server v0.2.0" && git push origin v0.2.0
+```
+
+### Homelab registry (manual)
+
+Images also go to the owner's Zot registry in the LAN (`zot.lab.homelab`, HTTPS with the homelab CA).
 One-time setup on the release machine: put the homelab root CA at
 `/etc/docker/certs.d/zot.lab.homelab/ca.crt` (no Docker restart needed; the root CA is `ansible/files/pki/homelab-root-ca.crt` in Homelab-Corporation), then `docker login zot.lab.homelab`.
 
 ```sh
 git checkout main && git pull
-git tag -a v0.1.0 -m "alfred-server v0.1.0" && git push origin v0.1.0
-make release VERSION=0.1.0   # pushes alfred/alfred-server:0.1.0 and :latest
+make release VERSION=0.2.0   # after tagging: pushes alfred/alfred-server:0.2.0 and :latest
 ```
 
 ## Related repos

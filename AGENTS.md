@@ -74,5 +74,7 @@ Configuration (env):
 - `ALFRED_DATA_DIR` – data directory, default `data`; `/data` in the image. Holds `alfred.db` and
   `secret.key` (encrypts stored secrets, created once). Back up both together: without the key,
   stored secrets cannot be read.
+- `ALFRED_WEB_DIR` – alfred-web build to serve next to `/api` (single-page app); empty = API only
+  (development with `pnpm dev`); `/web` in the image.
 
 Forgotten password: `docker exec -it <container> /alfred-server reset-password` (asks twice, ends all sessions).
