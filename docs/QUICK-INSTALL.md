@@ -65,9 +65,14 @@ itself. **Test** on each provider shows whether Alfred reaches it and which mode
 
 The fast model is optional (a small model for quick commands); leave it empty for now.
 
+On a small CPU, speech to text is the slow part. Measured on 2 cores (Intel i5-9500) for a 2-second
+question: `Systran/faster-whisper-small` about 6.5 s, `Systran/faster-whisper-base` about 2 s with
+the same result. Download the base model like in step 2 and choose it if answers feel slow.
+
 ## 6. Talk
 
-**Talk**, then hold the button (or the space bar), speak, let go. Alfred answers aloud.
+**Talk**, then hold the button (or the space bar), speak, let go. Alfred answers aloud. The very first
+answer takes a little longer while Speaches loads its models. **Timings** shows how long each step took.
 
 The browser only allows the microphone on **HTTPS or localhost**. On `http://<server-ip>:8080`
 the Talk page cannot record. Either:
