@@ -95,7 +95,16 @@ var errTooManyModels = errors.New("too many models")
 
 // getJSON GETs path (e.g. "/v1/models?limit=100") and decodes the JSON answer into v.
 func (c Conn) getJSON(ctx context.Context, path string, v any) error {
-	res, err := c.Do(ctx, http.MethodGet, path, "", nil)
+	return c.requestJSON(ctx, http.MethodGet, path, nil, v)
+}
+
+// requestJSON sends in (JSON, or nil) and decodes the JSON answer into v.
+func (c Conn) requestJSON(ctx context.Context, method, path string, in io.Reader, v any) error {
+	contentType := ""
+	if in != nil {
+		contentType = "application/json"
+	}
+	res, err := c.Do(ctx, method, path, contentType, in)
 	if err != nil {
 		return err
 	}
