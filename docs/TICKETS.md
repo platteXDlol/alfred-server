@@ -147,7 +147,13 @@ Moved from T14: sources are named on request ("what were your sources?" in a lat
 
 **T16 Default personality** – `feat/personality-default`
 Built-in butler system prompt using assistant name and form of address. (Presets = M1b.)
-Deps: T8, T10.
+Decided (2026-12-17): classic English butler – calm, loyal, discreet, slightly formal, occasional dry wit, never
+servile or sarcastic; short spoken answers. Language: setting `language` (contract v0.4.0, P12) – `null` = answer
+in the user's language (default), a code = always that language; a set language also drives Home Assistant's
+intent language (else `en`) and the filler phrases (built in: en, de; others → English). Emotions and owner-edited
+personality are not part of T16 (emotions: own ticket; presets/editing: M1b).
+- Given `language: de`, then HA gets German intents and the filler is German.
+Deps: T8, T10, P12.
 
 **T17 Turn timings** – `feat/turn-timings`
 Store per-turn path and timings; `GET /turns` per contract.
