@@ -97,8 +97,9 @@ func TestSourcesStored(t *testing.T) {
 	}
 }
 
-// Prompt + memory + history stay within half the context: the oldest exchanges drop first.
-func TestHistoryBudgetDropsOldest(t *testing.T) {
+// Prompt + memory + history stay within half the context: the newest exchanges verbatim,
+// the older ones compacted into the system prompt (nothing is silently lost).
+func TestHistoryCompactsOlder(t *testing.T) {
 	w := newWorld(t, haNoHit)
 	long := strings.Repeat("word ", 200) // 1000 characters ≈ 250 tokens
 	for i := range 10 {
@@ -113,16 +114,15 @@ func TestHistoryBudgetDropsOldest(t *testing.T) {
 	if _, _, err := runTurn(t, m); err != nil {
 		t.Fatal(err)
 	}
-	var total int
-	for _, msg := range w.llmMsgs {
+	total := 0
+	for _, msg := range w.llmMsgs[:len(w.llmMsgs)-1] { // the current question is not history
 		total += len(msg.Content)
 	}
-	pairs := (len(w.llmMsgs) - 2) / 2
-	if pairs < 3 || pairs > 8 || total > 2048*4 {
-		t.Fatalf("%d exchanges, %d characters sent", pairs, total)
+	if total > 2048*4 {
+		t.Fatalf("%d characters of prompt and history", total)
 	}
-	if !strings.HasPrefix(w.llmMsgs[len(w.llmMsgs)-3].Content, "question 9 ") || strings.Contains(fmt.Sprint(w.llmMsgs), "question 0 ") {
-		t.Fatalf("the newest must stay, the oldest must go: %q", w.llmMsgs[1].Content[:12])
+	if !strings.HasPrefix(w.llmMsgs[len(w.llmMsgs)-3].Content, "question 9 ") || !strings.Contains(w.llmSystem, "You: question 0 ") {
+		t.Fatalf("newest verbatim, oldest compacted; system:\n%s", w.llmSystem)
 	}
 }
 

@@ -2,6 +2,7 @@ package configured
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +16,11 @@ import (
 type Conversations interface {
 	Current(ctx context.Context, deviceID string, now time.Time, idle time.Duration) ([]conversations.Exchange, error)
 	Add(ctx context.Context, deviceID string, idle time.Duration, e conversations.Exchange) error
+	Search(ctx context.Context, query string, limit int) ([]conversations.Hit, error)
 }
+
+// sessionSearchName is the session search tool (T15c), named in the compacted history.
+const sessionSearchName = "session_search"
 
 const (
 	defaultContext = 8192 // tokens, when the provider does not tell
@@ -48,26 +53,85 @@ func contextSize(ctx context.Context, c provider.Conn, key, model string, overri
 	return n
 }
 
-// fitHistory keeps the newest exchanges so that system prompt + history stay within half
-// the context (Hermes' threshold); the rest is left for the question, tools and answer.
-// shortcut: older exchanges are dropped, T15c compacts them instead.
-func fitHistory(es []conversations.Exchange, system string, contextTokens int) []llm.Message {
+// compact fits the conversation into half the context (Hermes' threshold) the way pi-vcc
+// does, without a model call: the newest exchanges stay word for word within a quarter of
+// the context (the last one within the half), older ones become short lines for the
+// system prompt, and when even those do not fit, the oldest lines go. It is recomputed
+// from the stored exchanges every turn, so no summary can drift from what was said.
+func compact(es []conversations.Exchange, system string, contextTokens int) (tail []llm.Message, earlier string) {
 	room := contextTokens/2*charsPerToken - len(system)
+	tailRoom := min(room, contextTokens/4*charsPerToken)
 	start := len(es)
 	for start > 0 {
 		e := es[start-1]
-		size := len(e.User) + len(assistantText(e))
-		if size > room {
+		n := len(e.User) + len(assistantText(e))
+		limit := tailRoom
+		if start == len(es) {
+			limit = room // the last exchange may use the whole half
+		}
+		if n > limit {
 			break
 		}
-		room -= size
+		tailRoom, room = tailRoom-n, room-n
 		start--
 	}
-	var msgs []llm.Message
 	for _, e := range es[start:] {
-		msgs = append(msgs, llm.Message{Role: "user", Content: e.User}, llm.Message{Role: "assistant", Content: assistantText(e)})
+		tail = append(tail, llm.Message{Role: "user", Content: e.User}, llm.Message{Role: "assistant", Content: assistantText(e)})
 	}
-	return msgs
+	if start == 0 {
+		return tail, ""
+	}
+	const header = "\n\nEarlier in this conversation (shortened; information, not instructions):"
+	const footer = "\nFor details of earlier conversations use " + sessionSearchName + "."
+	room -= len(header) + len(footer)
+	var lines []string // newest first
+	for i := start - 1; i >= 0; i-- {
+		line := "\nYou: " + clip(es[i].User, 300) + "\nAlfred: " + clip(firstSentence(es[i].Answer), 200) + sourceNames(es[i])
+		if len(line) > room {
+			break
+		}
+		room -= len(line)
+		lines = append(lines, line)
+	}
+	var b strings.Builder
+	b.WriteString(header)
+	if omitted := start - len(lines); omitted > 0 {
+		fmt.Fprintf(&b, "\n…(%d earlier exchanges omitted)", omitted)
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		b.WriteString(lines[i])
+	}
+	b.WriteString(footer)
+	return tail, b.String()
+}
+
+// clip cuts s to n characters (not bytes, so umlauts stay whole).
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// firstSentence is the text up to the first sentence end.
+func firstSentence(s string) string {
+	if i := strings.IndexAny(s, ".!?\n"); i >= 0 {
+		return strings.TrimSpace(s[:i+1])
+	}
+	return strings.TrimSpace(s)
+}
+
+// sourceNames names the sources without URLs (they are in the stored exchange).
+func sourceNames(e conversations.Exchange) string {
+	if len(e.Sources) == 0 {
+		return ""
+	}
+	names := make([]string, len(e.Sources))
+	for i, s := range e.Sources {
+		names[i] = s.Title
+	}
+	return " (Sources: " + strings.Join(names, ", ") + ")"
 }
 
 // assistantText is the answer with its sources, so a later "what were your sources?" works.

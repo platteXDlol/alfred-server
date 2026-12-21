@@ -54,7 +54,8 @@ type Models struct {
 	deviceID      string
 	idle          time.Duration          // a conversation ends after this much silence
 	contextTokens int                    // of the full model
-	history       []llm.Message          // earlier exchanges of the conversation, within the budget
+	history       []llm.Message          // newest exchanges of the conversation, word for word
+	earlier       string                 // older exchanges, compacted for the system prompt
 	sources       []conversations.Source // web pages of this turn's answer
 }
 
@@ -125,7 +126,7 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 		if err != nil {
 			return nil, err
 		}
-		m.history = fitHistory(es, m.system+m.memory, m.contextTokens)
+		m.history, m.earlier = compact(es, m.system+m.memory, m.contextTokens)
 	}
 	return m, nil
 }
