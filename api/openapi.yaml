@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.3.1
+  version: 0.4.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -448,6 +448,7 @@ paths:
               example:
                 assistantName: Alfred
                 formOfAddress: Master
+                language: null
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -475,6 +476,7 @@ paths:
               example:
                 assistantName: Alfred
                 formOfAddress: Sir
+                language: de
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -939,10 +941,17 @@ components:
 
     Settings:
       type: object
-      required: [assistantName, formOfAddress, models, homeAssistant, search]
+      required: [assistantName, formOfAddress, language, models, homeAssistant, search]
       properties:
         assistantName: { type: string, examples: [Alfred] }
         formOfAddress: { type: string, examples: [Master] }
+        language:
+          type: [string, "null"]
+          pattern: "^[a-z]{2}$"
+          examples: [de]
+          description: >-
+            Answer language as an ISO 639-1 code (e.g. de, en); null = answer in the language the user
+            speaks. A set language also applies to Home Assistant's intents and the filler phrases.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
@@ -980,6 +989,13 @@ components:
       properties:
         assistantName: { type: string, minLength: 1, maxLength: 40 }
         formOfAddress: { type: string, maxLength: 40 }
+        language:
+          type: [string, "null"]
+          pattern: "^[a-z]{2}$"
+          examples: [de]
+          description: >-
+            Answer language as an ISO 639-1 code (e.g. de, en); null = answer in the language the user
+            speaks. A set language also applies to Home Assistant's intents and the filler phrases.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object

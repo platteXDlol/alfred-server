@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -24,12 +25,16 @@ func (a *server) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+// languageCode is ISO 639-1 (contract: Settings.language).
+var languageCode = regexp.MustCompile(`^[a-z]{2}$`)
+
 // updateSettings changes only the fields sent. Nested field errors use dotted keys
 // (homeAssistant.url, models.fastModel), which the dashboard shows at the field.
 func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		AssistantName *string                    `json:"assistantName"`
 		FormOfAddress *string                    `json:"formOfAddress"`
+		Language      json.RawMessage            `json:"language"`
 		Models        map[string]json.RawMessage `json:"models"`
 		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
 		Search        map[string]json.RawMessage `json:"search"`
@@ -44,6 +49,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		SearchKind:   nullable(fields, "search.kind", in.Search["kind"]),
 		SearchURL:    urlField(fields, "search.url", in.Search["url"]),
 		SearchAPIKey: nullable(fields, "search.apiKey", in.Search["apiKey"]),
+		Language:     nullable(fields, "language", in.Language),
 		Models:       a.modelChoices(r, fields, in.Models),
 	}
 	if raw, ok := in.Models["fastModelAnswers"]; ok {
@@ -70,6 +76,9 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			fields["homeAssistant.url"] = "Enter the address of Home Assistant without /api/…, e.g. http://192.168.1.29:8123."
 		}
 	}
+	if l := p.Language.Value; l != nil && !languageCode.MatchString(*l) {
+		fields["language"] = "Use a two-letter language code like de or en, or null for the user's language."
+	}
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
 		fields["search.kind"] = "Must be searxng, brave, tavily or null."
 	}
@@ -77,7 +86,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
