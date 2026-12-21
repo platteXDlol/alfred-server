@@ -87,6 +87,11 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("DELETE /api/v1/sessions", a.deleteSessions)
 	private("GET /api/v1/turns", a.listTurns)
 	private("GET /api/v1/voice", a.voice)
+	private("GET /api/v1/voices", a.listVoices)
+	private("POST /api/v1/voices", a.uploadVoice)
+	private("PATCH /api/v1/voices/{id}", a.updateVoice)
+	private("DELETE /api/v1/voices/{id}", a.deleteVoice)
+	private("GET /api/v1/voices/{id}/audio", a.voiceAudio)
 	return mux
 }
 
