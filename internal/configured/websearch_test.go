@@ -46,7 +46,7 @@ func TestSearchQuestion(t *testing.T) {
 	if firstAudio <= 0 || firstAudio > time.Second {
 		t.Fatalf("first audio after %s, want < 1 s", firstAudio)
 	}
-	if len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[0], "tools 1: ") {
+	if len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[0], "tools 2: ") {
 		t.Fatalf("full model requests = %q", w.llmRequests)
 	}
 	second := w.llmRequests[1]
@@ -57,10 +57,11 @@ func TestSearchQuestion(t *testing.T) {
 	}
 }
 
-func TestNoSearchSetUpOffersNoTool(t *testing.T) {
+// Without web search set up, only the memory tool is offered.
+func TestNoSearchSetUpOffersOnlyMemory(t *testing.T) {
 	w := searchSetup(t)
 	w.search = settings.SearchConnection{}
-	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "From the model." || !strings.HasPrefix(w.llmRequests[0], "tools 0: ") {
+	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "From the model." || !strings.HasPrefix(w.llmRequests[0], "tools 1: ") {
 		t.Fatalf("err %v, text %q, requests %q", err, s.text.String(), w.llmRequests)
 	}
 }

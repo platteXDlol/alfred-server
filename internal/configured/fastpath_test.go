@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
+	"github.com/platteXDlol/alfred-server/internal/db"
+	"github.com/platteXDlol/alfred-server/internal/memory"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turn"
@@ -74,11 +77,21 @@ type world struct {
 	llmRequests []string                  // per full-model request: "tools <n>: <last message>"
 	searxStatus int                       // SearXNG answer status (0 = 200)
 	searxDelay  time.Duration             // SearXNG answers after this long
+
+	mem        *memory.Store // the real store on a temporary database
+	llmMemory  string        // the full model calls memory with these JSON arguments
+	llmSystem  string        // system prompt of the last full-model request
+	fastSystem string        // system prompt of the last fast-model request
 }
 
 func newWorld(t *testing.T, haAnswer string) *world {
 	t.Helper()
-	w := &world{haAnswer: haAnswer}
+	d, err := db.Open(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	w := &world{haAnswer: haAnswer, mem: memory.NewStore(d)}
 	ha := mcp.NewServer(&mcp.Implementation{Name: "home-assistant"}, nil)
 	ha.AddTool(&mcp.Tool{Name: "HassTurnOff", InputSchema: map[string]any{"type": "object"}},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -99,9 +112,12 @@ func newWorld(t *testing.T, haAnswer string) *world {
 		case "/fast/v1/chat/completions":
 			var req struct {
 				Tools    []any
-				Messages []struct{ Content string }
+				Messages []struct{ Role, Content string }
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Messages[0].Role == "system" {
+				w.fastSystem = req.Messages[0].Content
+			}
 			if req.Tools != nil {
 				w.fastCalls = append(w.fastCalls, fmt.Sprintf("tools %d", len(req.Tools)))
 				_, _ = rw.Write([]byte(w.fastReply))
@@ -128,16 +144,26 @@ func newWorld(t *testing.T, haAnswer string) *world {
 		case "/llm/v1/chat/completions":
 			var req struct {
 				Tools    []any
-				Messages []struct{ Content string }
+				Messages []struct{ Role, Content string }
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Messages[0].Role == "system" {
+				w.llmSystem = req.Messages[0].Content
+			}
 			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), req.Messages[len(req.Messages)-1].Content))
 			if req.Tools != nil && w.llmRejects {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && w.llmSearch != "" {
-				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"web_search","arguments":"{\"query\":\"` + w.llmSearch + `\"}"}}]}}]}` + "\n\ndata: [DONE]\n\n"))
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "") {
+				var calls []string
+				if w.llmSearch != "" {
+					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
+				}
+				if w.llmMemory != "" {
+					calls = append(calls, `{"index":1,"function":{"name":"memory","arguments":`+strconv.Quote(w.llmMemory)+`}}`)
+				}
+				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[` + strings.Join(calls, ",") + `]}}]}` + "\n\ndata: [DONE]\n\n"))
 				return
 			}
 			w.llmCalls++
@@ -156,7 +182,7 @@ func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, 
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
 		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),
-	})
+	}, w.mem)
 }
 
 func runTurn(t *testing.T, m *Models) (*sink, time.Duration, error) {

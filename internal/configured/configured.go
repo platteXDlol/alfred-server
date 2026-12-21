@@ -44,6 +44,8 @@ type Models struct {
 	fastAnswers   bool                      // speak the fast model's plain-text reply instead of handing it over
 	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
 	language      string                    // set answer language; "" = the user's
+	mem           Memory                    // memory tool of the full model
+	memory        string                    // memory part of the full model's system prompt
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -51,7 +53,7 @@ var _ turn.Models = (*Models)(nil)
 // Load reads the settings once per turn, so changes apply to the next turn.
 // A job without a model gives *turn.NotConfiguredError; with Home Assistant set up
 // the full model is optional (Answer reports it when HA did not handle the text).
-func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
+func Load(ctx context.Context, st Settings, pr Providers, mem Memory) (*Models, error) {
 	s, err := st.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -100,6 +102,13 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 			return nil, fmt.Errorf("provider of the fast model: %w", err)
 		}
 		m.fastModel, m.fastAnswers = ref.Model, s.Models.FastModelAnswers
+	}
+	// Only the full model gets the memory: the fast model stays small and quick.
+	if m.llmModel != "" {
+		if m.memory, err = memoryPrompt(ctx, mem); err != nil {
+			return nil, err
+		}
+		m.mem = mem
 	}
 	return m, nil
 }
