@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 
+# Static ffmpeg (no shell, no libraries) converts uploaded custom voices (T19). Pinned: bump on purpose.
+FROM mwader/static-ffmpeg:9.1-1 AS ffmpeg
+
 # Build stage: compile a static binary (no CGO, so it runs on distroless/static).
 FROM golang:1.27.5 AS build
 WORKDIR /src
@@ -16,6 +19,7 @@ RUN mkdir -p /out/data
 # Final stage: no shell, no package manager, runs as non-root (uid 65532).
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/alfred-server /alfred-server
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 # Owned by nonroot (65532); a new named volume on /data inherits this ownership.
 COPY --from=build --chown=65532:65532 --chmod=700 /out/data /data
 ENV ALFRED_DATA_DIR=/data

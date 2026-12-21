@@ -15,7 +15,7 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 - **Go**, single binary, small Docker image – chosen for low RAM and fast production behaviour.
 - **SQLite** for all data (one file, easy backup).
 - Providers (STT, LLM, TTS, search, Home Assistant) are reached via API or MCP; local or cloud is the user's choice.
-- Go 1.27, standard library `net/http` router, golangci-lint v2, final image `distroless/static-debian12:nonroot` (T1). Further libraries are decided in the tickets that need them (ask first).
+- Go 1.27, standard library `net/http` router, golangci-lint v2, final image `distroless/static-debian12:nonroot` (T1) plus a static ffmpeg (pinned `mwader/static-ffmpeg`, T19). Further libraries are decided in the tickets that need them (ask first).
 
 ## Working rules (all Alfred repos – mandatory)
 
@@ -53,7 +53,7 @@ Read first: [docs/SPEC.md](docs/SPEC.md) (goal, architecture, decisions),
 
 ## Commands
 
-Needs Go 1.27 and golangci-lint v2.15.0.
+Needs Go 1.27, golangci-lint v2.15.0 and ffmpeg (the audio tests convert real recordings).
 
 ```sh
 make check   # vet + lint + test + build – run before every commit; CI runs the same
