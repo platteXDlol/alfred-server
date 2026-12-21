@@ -27,6 +27,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/turn"
 	"github.com/platteXDlol/alfred-server/internal/turns"
+	"github.com/platteXDlol/alfred-server/internal/voices"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -122,7 +123,7 @@ func run(ctx context.Context) error {
 		cancel()
 		linkErr <- err
 	}()
-	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, link))
+	httpErr := serve(ctx, ln, httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, voices.NewStore(database, dir), link))
 	cancel()
 	return errors.Join(httpErr, <-linkErr)
 }

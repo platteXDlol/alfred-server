@@ -33,6 +33,8 @@ type ModelRef struct {
 	Voice      string `json:"voice,omitempty"`
 	// ContextTokens is the LLM's context size; 0 = detect it from the provider.
 	ContextTokens int `json:"contextTokens,omitempty"`
+	// CustomVoiceID is an uploaded voice (package voices) for text to speech; "" = none.
+	CustomVoiceID string `json:"customVoiceId,omitempty"`
 }
 
 // Models holds the choice per role; nil means not set.
@@ -139,7 +141,7 @@ func get(ctx context.Context, q querier) (Settings, error) {
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
-	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice, context_tokens FROM model_choice")
+	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice, context_tokens, custom_voice_id FROM model_choice")
 	if err != nil {
 		return Settings{}, err
 	}
@@ -147,12 +149,12 @@ func get(ctx context.Context, q querier) (Settings, error) {
 	for rows.Next() {
 		var role Role
 		var ref ModelRef
-		var voice sql.NullString
+		var voice, customVoice sql.NullString
 		var ctxTokens sql.NullInt64
-		if err := rows.Scan(&role, &ref.ProviderID, &ref.Model, &voice, &ctxTokens); err != nil {
+		if err := rows.Scan(&role, &ref.ProviderID, &ref.Model, &voice, &ctxTokens, &customVoice); err != nil {
 			return Settings{}, err
 		}
-		ref.Voice, ref.ContextTokens = voice.String, int(ctxTokens.Int64)
+		ref.Voice, ref.ContextTokens, ref.CustomVoiceID = voice.String, int(ctxTokens.Int64), customVoice.String
 		*st.Models.slot(role) = &ref
 	}
 	return st, rows.Err()
@@ -229,10 +231,11 @@ func setModels(ctx context.Context, tx *sql.Tx, models map[Role]*ModelRef) error
 		}
 		voice := sql.NullString{String: ref.Voice, Valid: ref.Voice != ""}
 		ctxTokens := sql.NullInt64{Int64: int64(ref.ContextTokens), Valid: ref.ContextTokens != 0}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO model_choice (role, provider_id, model, voice, context_tokens) VALUES (?, ?, ?, ?, ?)
+		customVoice := sql.NullString{String: ref.CustomVoiceID, Valid: ref.CustomVoiceID != ""}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO model_choice (role, provider_id, model, voice, context_tokens, custom_voice_id) VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (role) DO UPDATE SET provider_id = excluded.provider_id, model = excluded.model, voice = excluded.voice,
-			context_tokens = excluded.context_tokens`,
-			role, ref.ProviderID, ref.Model, voice, ctxTokens); err != nil {
+			context_tokens = excluded.context_tokens, custom_voice_id = excluded.custom_voice_id`,
+			role, ref.ProviderID, ref.Model, voice, ctxTokens, customVoice); err != nil {
 			return fmt.Errorf("set %s: %w", role, err)
 		}
 	}
