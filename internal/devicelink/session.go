@@ -69,8 +69,12 @@ func (se *session) startTurn(ctx context.Context, pcm []byte, f audio.Format) {
 			turn.Fail(sink, err)
 			return
 		}
-		if err := turn.Run(ctx, models, sink, pcm, f); err != nil && ctx.Err() == nil {
+		rec, err := turn.Run(ctx, models, sink, pcm, f)
+		if err != nil && ctx.Err() == nil {
 			slog.Warn("voice turn failed", "device", se.deviceID, "err", err)
+		}
+		if se.s.OnTurn != nil {
+			se.s.OnTurn(se.deviceID, rec)
 		}
 	}(se.done)
 }

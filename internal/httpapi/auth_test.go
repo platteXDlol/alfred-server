@@ -20,6 +20,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 	"github.com/platteXDlol/alfred-server/internal/settings"
+	"github.com/platteXDlol/alfred-server/internal/turns"
 )
 
 const testPassword = "correct horse battery"
@@ -45,7 +46,7 @@ func newTestAPI(t *testing.T) *testAPI {
 		t.Fatal(err)
 	}
 	presence := &fakePresence{online: map[string]bool{}}
-	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), presence)
+	h := NewHandler("test", auth.New(d), provider.NewStore(d, box), device.NewStore(d), settings.NewStore(d, box), turns.NewStore(d), presence)
 	return &testAPI{t: t, srv: contracttest.NewServer(t, h), db: d, presence: presence, handler: h}
 }
 
@@ -281,7 +282,7 @@ func TestSecureCookieOverTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil, nil))
+	srv := httptest.NewTLSServer(NewHandler("test", auth.New(d), nil, nil, nil, nil, nil))
 	defer srv.Close()
 
 	res, err := srv.Client().Post(srv.URL+"/api/v1/setup", "application/json",

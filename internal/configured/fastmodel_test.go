@@ -3,6 +3,8 @@ package configured
 import (
 	"strings"
 	"testing"
+
+	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
 const (
@@ -37,7 +39,7 @@ func TestFastModelActs(t *testing.T) {
 	if strings.Join(w.haCalls, "|") != `HassTurnOff {"name":"lamp"}` {
 		t.Errorf("HA calls = %q", w.haCalls)
 	}
-	if s.text.String() != "The lamp is off." || w.llmCalls != 0 {
+	if s.text.String() != "The lamp is off." || w.llmCalls != 0 || s.path != turn.PathFastModel {
 		t.Errorf("text %q, full model calls %d", s.text.String(), w.llmCalls)
 	}
 	if len(w.fastCalls) != 2 || w.fastCalls[0] != "tools 2" {
@@ -50,7 +52,7 @@ func TestFastModelActs(t *testing.T) {
 
 func TestFastModelHandsOver(t *testing.T) {
 	w, m := fastSetup(t, fastHandOff, true)
-	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "From the model." || w.haCalls != nil {
+	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "From the model." || w.haCalls != nil || s.path != turn.PathFullModel {
 		t.Fatalf("err %v, text %q, HA calls %q", err, s.text.String(), w.haCalls)
 	}
 }
@@ -58,7 +60,7 @@ func TestFastModelHandsOver(t *testing.T) {
 // fastModelAnswers decides what a plain-text reply does.
 func TestFastModelPlainText(t *testing.T) {
 	w, m := fastSetup(t, fastText, true)
-	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "You're welcome." || w.llmCalls != 0 {
+	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "You're welcome." || w.llmCalls != 0 || s.path != turn.PathFastModel {
 		t.Fatalf("answers on: err %v, text %q, full model calls %d", err, s.text.String(), w.llmCalls)
 	}
 	w, m = fastSetup(t, fastText, false)
@@ -78,7 +80,7 @@ func TestFastModelWhenHomeAssistantFails(t *testing.T) {
 
 	w, m = fastSetup(t, fastTurnOff, false)
 	w.mcpFail = "tools/call"
-	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "Home Assistant is not reachable." || w.llmCalls != 0 {
+	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "Home Assistant is not reachable." || w.llmCalls != 0 || s.path != turn.PathFastModel {
 		t.Fatalf("call fails: err %v, text %q, full model calls %d", err, s.text.String(), w.llmCalls)
 	}
 }

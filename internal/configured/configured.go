@@ -118,29 +118,29 @@ func (m *Models) haReady() bool { return m.ha.URL != "" && m.ha.Token != "" }
 // Answer implements turn.Models; every turn stands alone (no history yet).
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
-func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) error {
+func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
 	if m.haReady() {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
 		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, user)
 		cancel()
 		switch {
 		case ctx.Err() != nil:
-			return ctx.Err()
+			return "", ctx.Err()
 		case handled:
-			return onDelta(reply)
+			return turn.PathHomeAssistant, onDelta(reply)
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
 		}
 		if m.fastModel != "" {
 			if handled, err := m.fastPath(ctx, user, onDelta); handled || err != nil {
-				return err
+				return turn.PathFastModel, err
 			}
 		}
 	}
 	if m.llmModel == "" {
-		return &turn.NotConfiguredError{Job: "full model"}
+		return "", &turn.NotConfiguredError{Job: "full model"}
 	}
-	return m.fullAnswer(ctx, user, onDelta)
+	return turn.PathFullModel, m.fullAnswer(ctx, user, onDelta)
 }
 
 // Speak implements turn.Models.

@@ -114,8 +114,8 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	if text, err := m.Transcribe(ctx, []byte{0, 0}, audio.Format{Rate: 16000, Width: 2, Channels: 1}); err != nil || text != "Hello" {
 		t.Fatalf("Transcribe = %q, %v", text, err)
 	}
-	if err := m.Answer(ctx, "Hello", func(string) error { return nil }); err != nil {
-		t.Fatal(err)
+	if path, err := m.Answer(ctx, "Hello", func(string) error { return nil }); err != nil || path != turn.PathFullModel {
+		t.Fatal(path, err)
 	}
 	_, pcm, err := m.Speak(ctx, "Hi")
 	if err != nil {

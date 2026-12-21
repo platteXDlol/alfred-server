@@ -28,6 +28,7 @@ type sink struct {
 	text       strings.Builder
 	firstAudio time.Time
 	errCode    string
+	path       turn.Path // the route turn.Run recorded
 }
 
 func (s *sink) State(string) error { return nil }
@@ -158,7 +159,8 @@ func runTurn(t *testing.T, m *Models) (*sink, time.Duration, error) {
 	t.Helper()
 	s := &sink{}
 	start := time.Now()
-	err := turn.Run(context.Background(), m, s, make([]byte, 3200), audio.Format{Rate: 16000, Width: 2, Channels: 1})
+	rec, err := turn.Run(context.Background(), m, s, make([]byte, 3200), audio.Format{Rate: 16000, Width: 2, Channels: 1})
+	s.path = rec.Path
 	if s.firstAudio.IsZero() {
 		return s, 0, err
 	}
@@ -181,7 +183,7 @@ func TestHomeAssistantHandlesTheCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.text.String() != "Turned on the kitchen light." || w.llmCalls != 0 {
+	if s.text.String() != "Turned on the kitchen light." || w.llmCalls != 0 || s.path != turn.PathHomeAssistant {
 		t.Fatalf("text %q, llm calls %d; want HA's reply and no model call", s.text.String(), w.llmCalls)
 	}
 	t.Logf("first audio after %s", firstAudio)
@@ -206,7 +208,7 @@ func TestUnhandledTextGoesToTheModel(t *testing.T) {
 				t.Fatal(err)
 			}
 			s, _, err := runTurn(t, m)
-			if err != nil || s.text.String() != "From the model." || w.llmCalls != 1 {
+			if err != nil || s.text.String() != "From the model." || w.llmCalls != 1 || s.path != turn.PathFullModel {
 				t.Fatalf("err %v, text %q, llm calls %d", err, s.text.String(), w.llmCalls)
 			}
 		})
@@ -229,7 +231,7 @@ func TestFullModelOptionalWithHomeAssistant(t *testing.T) {
 
 	w.haAnswer = haNoHit
 	s, _, err := runTurn(t, m)
-	if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != "full model" || s.errCode != "not_configured" {
+	if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != "full model" || s.errCode != "not_configured" || s.path != "" {
 		t.Fatalf("not handled: err %v, device error %q", err, s.errCode)
 	}
 }
