@@ -60,6 +60,25 @@ user decides per provider whether it runs locally or in the cloud.
   US-18 proactive speech with presence, US-19 updates and backups.
 - **Could (later)**: US-13 voice recognition and roles, US-20 child mode.
 
+**M1b scope (decided 2026-12-21)** – tickets P15–P16, T21–T25, W15–W17:
+- **US-17 Personality**: presets Butler (today's), Friendly, Brief, plus Custom (own text, max 2000
+  characters). The preset or text only replaces the character description; the rules for spoken
+  answers, tools and answer language stay fixed. Name and form of address stay separate settings.
+  Emotions in voice and model come with the 3D character (M3).
+- **US-15 Weather**: Home Assistant first (its weather intent answers on fast path 1 when HA has a
+  weather entity); otherwise the full model's `weather` tool (Open-Meteo, free, no key) for a location
+  set in Settings (a place name, geocoded on save). Metric units. Without HA weather and without a
+  location, Alfred says where to set one.
+- **US-15 Shopping list**: Home Assistant to-do lists; adding goes through HA's list intents (fast
+  paths), reading and removing items through full-model tools where HA's intents lack them. The data
+  stays in HA; no own list in Alfred.
+- **US-4 Flashcards**: decks with cards (front/back), edited in the dashboard or imported from CSV
+  (Quizlet export: tab, comma or semicolon). Voice quiz ("Quiz me on Spanish"): due cards first, then
+  new ones. **SM-2** scheduling (like Anki); the full model judges the spoken answer leniently and
+  derives the rating: wrong = again, partly right = hard, right = good, "that was easy" = easy.
+- **Not in M1b**: timers and alarms, the good-morning briefing (needs a calendar source), own
+  shopping list, weather units setting. T20 stays postponed (see Decision Log).
+
 ## Non-goals (v1)
 - No hosted Alfred service. (Cloud **providers** are allowed – the user's choice via API/MCP.)
 - Language: **English only** in v1; other languages later.
@@ -71,6 +90,9 @@ user decides per provider whether it runs locally or in the cloud.
 ## Data model (first sketch)
 Core (M1a): person (one in v1), rooms, devices, providers, settings, sessions/turns with
 timings, per-person `USER.md` / `MEMORY.md`.
+M1b: settings `personality` (preset + custom text) and `weatherLocation` (name, latitude,
+longitude); flashcard decks, cards with SM-2 state (repetitions, interval, ease, due date), a quiz
+session per device (deck, current card).
 Later: devices (type, room, capabilities, position relative to screen for the jump),
 rooms, reminders/scheduled jobs, timers, flashcard decks + cards + review stats,
 routines, permission file (per device, allow-list), proactive-speech settings per room.
@@ -102,8 +124,6 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 5. `alfred-phone` control on Android: Accessibility Service + default-assistant role –
    fine for sideloaded APKs, risky for Play Store.
 6. ESP32: own firmware vs. ESPHome voice config vs. existing Wyoming satellite firmware.
-8. Flashcard decks: how they get in (dashboard editor, CSV, Quizlet import, generate from text)?
-9. Personality presets: defined later (user decision).
 10. Branch protection on `main` (user sets it in GitHub).
 
 ## Decision Log
@@ -166,3 +186,4 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-21 – Conversations (T15b): per device, ends after `sessionIdleMinutes` (setting, default 15); history for the full model within 50 % of the context (Hermes); context size auto-detected (the size the server runs with – Ollama defaults to 4096 whatever the model could do) with a per-model override; kept 90 days; `DELETE /sessions` also deletes the turns (they hold what was said). Compaction (T15c) is deterministic like pi-blackhole/pi-vcc – no second model call on a local GPU; lasting facts already go to USER.md/MEMORY.md through the memory tool (blackhole's "observational memory").
 - 2026-12-21 – Compaction + session search (T15c): deterministic like pi-vcc – verbatim tail ≤ 25 % of the context, older exchanges as question + first sentence, oldest lines omitted with a count; recomputed each turn instead of a stored rolling summary (cannot drift, same result); `session_search` over all devices (one person in v1) via SQLite FTS5 kept in step by triggers.
 - 2026-12-21 – Release image + quick install (T18): one container serves API and dashboard on one port/origin (`ALFRED_WEB_DIR`, SPA fallback, nginx cache rules); the web is built in the server Dockerfile from a pinned alfred-web tag fetched with BuildKit `ADD <git>#tag` (no git in the image); a version tag publishes `ghcr.io/plattexdlol/alfred-server` (public, `GITHUB_TOKEN`), `make release` to Zot stays; `compose.image.yml` brings Speaches for local speech (port only on 127.0.0.1 for model downloads); the quick install points to localhost, an SSH tunnel or HTTPS because browsers allow the microphone only there.
+- 2026-12-21 – M1b scope (owner interview): weather (HA first, Open-Meteo fallback with a location in Settings), shopping list via HA to-do (gaps filled with full-model tools, no own list), flashcards with a dashboard editor + CSV import, SM-2 scheduling with the rating derived from the model's lenient judgment (voice cannot ask for a four-step rating every card), personality = 3 presets + custom text that only replaces the character part. Timers/alarms and the morning briefing moved to a later milestone. T20 stays postponed: the full model still gets no tools after reading web results, so the new list tools cannot be triggered by web content. Resolves open questions 8 (decks) and 9 (presets).
