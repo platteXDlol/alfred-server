@@ -3,7 +3,9 @@ package conversations
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,5 +133,68 @@ func TestDeleteAllAlsoDeletesTurns(t *testing.T) {
 		if err := d.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("%s: %d rows (%v)", table, n, err)
 		}
+	}
+}
+
+func searchUsers(t *testing.T, s *Store, q string) []string {
+	t.Helper()
+	hits, err := s.Search(context.Background(), q, 5)
+	if err != nil {
+		t.Fatalf("Search(%q): %v", q, err)
+	}
+	var u []string
+	for _, h := range hits {
+		u = append(u, h.User)
+	}
+	return u
+}
+
+// Past conversations of all devices are found by their words, best match first,
+// with the date and the device's name (its ID when the device is gone).
+func TestSearch(t *testing.T) {
+	s, d := newStore(t)
+	if _, err := d.Exec(`INSERT INTO device (id, name, type) VALUES ('dev_kitchen', 'Kitchen', 'satellite')`); err != nil {
+		t.Fatal(err)
+	}
+	add(t, s, "dev_kitchen", Exchange{At: t0, Path: turn.PathFullModel, User: "What is Fisch in English?", Answer: "Fisch is fish, Master."})
+	add(t, s, "dev_office", Exchange{At: t0.Add(time.Minute), Path: turn.PathFullModel, User: "Wie spät ist es?", Answer: "Es ist zehn Uhr."})
+	add(t, s, "dev_office", Exchange{At: t0.Add(2 * time.Minute), Path: turn.PathFullModel, User: "Fish for dinner?", Answer: "Fisch, Fisch und Fisch: a fine idea."})
+
+	hits, err := s.Search(context.Background(), "fisch", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 || hits[0].User != "Fish for dinner?" || hits[0].Device != "dev_office" ||
+		hits[1].Device != "Kitchen" || !hits[1].At.Equal(t0) || !strings.Contains(hits[1].Answer, "Fisch") {
+		t.Fatalf("hits = %+v", hits)
+	}
+	if got := searchUsers(t, s, "spät"); len(got) != 1 || got[0] != "Wie spät ist es?" {
+		t.Errorf("umlaut: %q", got)
+	}
+	for _, q := range []string{`"`, `*`, `fisch NEAR(`, `OR AND NOT`, `{}:^`, ""} {
+		_ = searchUsers(t, s, q) // user text never becomes FTS syntax: no error
+	}
+	if got := searchUsers(t, s, "zebra"); len(got) != 0 {
+		t.Errorf("no match: %q", got)
+	}
+}
+
+func TestSearchLimitAndDeletes(t *testing.T) {
+	s, _ := newStore(t)
+	for i := range 8 {
+		add(t, s, "dev", ex(t0.Add(time.Duration(i)*time.Minute), fmt.Sprint("tea number ", i)))
+	}
+	if got := searchUsers(t, s, "tea"); len(got) != 5 {
+		t.Fatalf("limit: %d hits", len(got))
+	}
+	add(t, s, "dev", ex(time.Now().Add(-91*24*time.Hour), "ancient tea")) // pruned at once
+	if got := searchUsers(t, s, "ancient"); len(got) != 0 {
+		t.Fatalf("pruned exchange still found: %q", got)
+	}
+	if err := s.DeleteAll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := searchUsers(t, s, "tea"); len(got) != 0 {
+		t.Fatalf("after DeleteAll: %q", got)
 	}
 }

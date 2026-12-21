@@ -84,6 +84,7 @@ type world struct {
 	llmMsgs    []llmMsg             // messages of the last full-model request
 	llmContext int                  // /llm/v1/models reports this max_model_len (0 = 404)
 	llmMemory  string               // the full model calls memory with these JSON arguments
+	llmRecall  string               // the full model calls session_search with this query
 	llmSystem  string               // system prompt of the last full-model request
 	fastSystem string               // system prompt of the last fast-model request
 }
@@ -173,13 +174,16 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "") {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
 				}
 				if w.llmMemory != "" {
 					calls = append(calls, `{"index":1,"function":{"name":"memory","arguments":`+strconv.Quote(w.llmMemory)+`}}`)
+				}
+				if w.llmRecall != "" {
+					calls = append(calls, `{"index":2,"function":{"name":"session_search","arguments":`+strconv.Quote(`{"query":"`+w.llmRecall+`"}`)+`}}`)
 				}
 				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[` + strings.Join(calls, ",") + `]}}]}` + "\n\ndata: [DONE]\n\n"))
 				return

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/id"
@@ -154,6 +156,48 @@ func (s *Store) exchanges(ctx context.Context, query string, args ...any) ([]Exc
 		es = append(es, e)
 	}
 	return es, rows.Err()
+}
+
+// Hit is a past exchange found by Search.
+type Hit struct {
+	At     time.Time
+	Device string // the device's name, or its ID when it is gone
+	User   string
+	Answer string // the part of the answer around the match
+}
+
+var words = regexp.MustCompile(`[\p{L}\p{N}]+`)
+
+// Search finds past exchanges of all devices by their words, best match first. Each word
+// becomes a quoted term, so user text can never form FTS syntax.
+func (s *Store) Search(ctx context.Context, query string, limit int) ([]Hit, error) {
+	terms := words.FindAllString(query, 12)
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	for i, t := range terms {
+		terms[i] = `"` + t + `"`
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT e.at, COALESCE(d.name, c.device_id), e.user_text,
+			snippet(exchange_search, 1, '', '', ' … ', 32)
+		FROM exchange_search JOIN exchange e ON e.rowid = exchange_search.rowid
+		JOIN conversation c ON c.id = e.conversation_id LEFT JOIN device d ON d.id = c.device_id
+		WHERE exchange_search MATCH ? ORDER BY bm25(exchange_search) LIMIT ?`, strings.Join(terms, " OR "), limit)
+	if err != nil {
+		return nil, fmt.Errorf("search conversations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var hits []Hit
+	for rows.Next() {
+		var h Hit
+		var at string
+		if err := rows.Scan(&at, &h.Device, &h.User, &h.Answer); err != nil {
+			return nil, err
+		}
+		h.At, _ = time.Parse(timeFormat, at)
+		hits = append(hits, h)
+	}
+	return hits, rows.Err()
 }
 
 // DeleteAll deletes every conversation and also the voice turns (table turn), because

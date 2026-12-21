@@ -167,6 +167,11 @@ Deps: T15a, P14.
 **T15c Compaction + session search** – `feat/compaction`
 Blackhole-style deterministic compaction (no model call): recent tail verbatim, the user's last questions,
 a brief transcript of older exchanges, rolling forward; session search tool over past conversations (FTS5).
+Decided (2026-12-21): the newest exchanges stay verbatim within 25 % of the context (the last one within 50 %);
+older ones become `You: <question ≤ 300 chars>` / `Alfred: <first sentence>` (source names) in the system prompt;
+if those do not fit either, the oldest lines go with "…(N earlier exchanges omitted)". Recomputed from the stored
+exchanges every turn (no stored summary). `session_search` (full model) searches all devices' conversations,
+current one included (its omitted part must be findable), 5 hits by BM25, each word quoted.
 Deps: T15b.
 
 **T16 Default personality** – `feat/personality-default`
