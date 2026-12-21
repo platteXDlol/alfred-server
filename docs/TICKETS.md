@@ -153,9 +153,21 @@ written before any web page is read.
 Deps: T8, P13.
 
 **T15b Conversations** – `feat/sessions`
-History within a session (follow-up questions), session search tool, `DELETE /sessions`, `/memory/export`.
+History within a session (follow-up questions), `DELETE /sessions`, `/memory/export`.
 Moved from T14: sources are named on request ("what were your sources?" in a later turn).
-Deps: T15a.
+Decided (2026-12-21): a conversation per device ends after `sessionIdleMinutes` (contract v0.6.0, P14; default 15)
+of silence; every answered exchange (all paths, with sources) is stored, kept 90 days. The full model gets the
+current conversation; system prompt + memory + history stay within 50 % of its context (Hermes' threshold), the
+oldest exchanges drop first (T15c compacts instead). Context size: `contextTokens` override, else detected
+(vLLM/OpenRouter `/v1/models`, llama.cpp `/props`, LM Studio, Ollama `num_ctx` / running size / 4096 – the size
+the server runs with, not the model maximum), else 8192. `DELETE /sessions` also deletes the turns. Export zip:
+`USER.md`, `MEMORY.md`, `conversations.json`.
+Deps: T15a, P14.
+
+**T15c Compaction + session search** – `feat/compaction`
+Blackhole-style deterministic compaction (no model call): recent tail verbatim, the user's last questions,
+a brief transcript of older exchanges, rolling forward; session search tool over past conversations (FTS5).
+Deps: T15b.
 
 **T16 Default personality** – `feat/personality-default`
 Built-in butler system prompt using assistant name and form of address. (Presets = M1b.)
