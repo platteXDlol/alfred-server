@@ -66,14 +66,26 @@ func TestMissingModel(t *testing.T) {
 	}
 }
 
+// T16: the built-in butler, with name, form of address and the language rule.
 func TestSystemPrompt(t *testing.T) {
 	s := complete()
-	if p := systemPrompt(s); !strings.Contains(p, "You are Jarvis") || !strings.Contains(p, `"Master"`) || !strings.Contains(p, "spoken") {
-		t.Errorf("prompt = %q", p)
+	p := systemPrompt(s)
+	for _, want := range []string{"You are Jarvis", "butler", "dry", `"Master"`, "spoken", "short", "Answer in the language the user speaks"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks %q:\n%s", want, p)
+		}
 	}
 	s.FormOfAddress = ""
 	if p := systemPrompt(s); strings.Contains(p, "Address the user") {
 		t.Errorf("empty form of address is still in the prompt: %q", p)
+	}
+	s.Language = new("de")
+	if p := systemPrompt(s); !strings.Contains(p, "Always answer in German") || strings.Contains(p, "Answer in the language the user speaks") {
+		t.Errorf("language de: %q", p)
+	}
+	s.Language = new("fi") // no name built in: the code is enough for a model
+	if p := systemPrompt(s); !strings.Contains(p, `Always answer in the language with the ISO 639-1 code "fi"`) {
+		t.Errorf("language fi: %q", p)
 	}
 }
 

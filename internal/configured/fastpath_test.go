@@ -58,9 +58,10 @@ func (s *sink) Error(code, _ string) error {
 // world is a fake HA (/ha: REST + MCP), audio provider (/audio), full model (/llm)
 // and fast model (/fast) in one server.
 type world struct {
-	srv      *httptest.Server
-	haAnswer string // body of /api/conversation/process
-	llmCalls int
+	srv        *httptest.Server
+	haAnswer   string // body of /api/conversation/process
+	haLanguage string // language of the last /api/conversation/process request
+	llmCalls   int
 
 	mcpFail   string   // "tools/list" or "tools/call": HA answers 500 to it
 	haCalls   []string // tool calls HA received
@@ -109,6 +110,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			w.fastCalls = append(w.fastCalls, req.Messages[len(req.Messages)-1].Content)
 			_, _ = rw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"The lamp is off.\"}}]}\n\ndata: [DONE]\n\n"))
 		case "/ha/api/conversation/process":
+			var req struct{ Language string }
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.haLanguage = req.Language
 			_, _ = rw.Write([]byte(w.haAnswer))
 		case "/audio/v1/audio/transcriptions":
 			_, _ = rw.Write([]byte(`{"text":"Turn on the kitchen light"}`))
@@ -233,5 +237,23 @@ func TestFullModelOptionalWithHomeAssistant(t *testing.T) {
 	s, _, err := runTurn(t, m)
 	if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != "full model" || s.errCode != "not_configured" || s.path != "" {
 		t.Fatalf("not handled: err %v, device error %q", err, s.errCode)
+	}
+}
+
+// T16: a set language reaches Home Assistant's intents; without one HA gets English.
+func TestHomeAssistantLanguage(t *testing.T) {
+	for lang, want := range map[string]string{"de": "de", "": "en"} {
+		w := newWorld(t, haDone)
+		st := complete()
+		if lang != "" {
+			st.Language = &lang
+		}
+		m, err := w.load(t, st, w.srv.URL+"/ha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := runTurn(t, m); err != nil || w.haLanguage != want {
+			t.Errorf("language %q: HA got %q (%v), want %q", lang, w.haLanguage, err, want)
+		}
 	}
 }

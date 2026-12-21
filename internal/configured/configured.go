@@ -3,6 +3,7 @@
 package configured
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,6 +43,7 @@ type Models struct {
 	fastModel     string
 	fastAnswers   bool                      // speak the fast model's plain-text reply instead of handing it over
 	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
+	language      string                    // set answer language; "" = the user's
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -55,6 +57,9 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 		return nil, err
 	}
 	m := &Models{system: systemPrompt(s)}
+	if s.Language != nil {
+		m.language = *s.Language
+	}
 	m.ha, err = st.HomeAssistant(ctx)
 	if errors.Is(err, settings.ErrSecretUnreadable) {
 		slog.Warn("Home Assistant token cannot be decrypted; fast path 1 is off", "err", err)
@@ -99,13 +104,27 @@ func Load(ctx context.Context, st Settings, pr Providers) (*Models, error) {
 	return m, nil
 }
 
-// systemPrompt is the minimal prompt until the butler personality (T16).
+// languageNames names the languages Alfred ships fillers for; models know the others by code.
+var languageNames = map[string]string{"en": "English", "de": "German"}
+
+// systemPrompt is the built-in butler personality (T16); presets come in M1b.
 func systemPrompt(s settings.Settings) string {
-	p := "You are " + s.AssistantName + ", a voice assistant in the user's home."
+	p := "You are " + s.AssistantName + ", the user's personal butler and voice assistant at home. " +
+		"You are calm, loyal and discreet like a classic English butler: polite and slightly formal, " +
+		"with an occasional dry, understated wit. Never servile, never sarcastic towards the user, never preachy."
 	if s.FormOfAddress != "" {
 		p += fmt.Sprintf(" Address the user as %q.", s.FormOfAddress)
 	}
-	return p + " Your answers are spoken aloud: answer briefly, in plain sentences, without markdown, lists or emojis."
+	p += " Your answers are spoken aloud: keep them short, usually one or two sentences, in plain sentences " +
+		"without markdown, lists, emojis or read-out URLs."
+	switch {
+	case s.Language == nil:
+		return p + " Answer in the language the user speaks."
+	case languageNames[*s.Language] != "":
+		return p + " Always answer in " + languageNames[*s.Language] + ", whatever language the user speaks."
+	default:
+		return p + fmt.Sprintf(" Always answer in the language with the ISO 639-1 code %q, whatever language the user speaks.", *s.Language)
+	}
 }
 
 // Transcribe implements turn.Models.
@@ -121,7 +140,7 @@ func (m *Models) haReady() bool { return m.ha.URL != "" && m.ha.Token != "" }
 func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
 	if m.haReady() {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
-		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, user)
+		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), user)
 		cancel()
 		switch {
 		case ctx.Err() != nil:

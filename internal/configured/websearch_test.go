@@ -39,7 +39,7 @@ func TestSearchQuestion(t *testing.T) {
 	}
 	text := s.text.String()
 	filler, ok := strings.CutSuffix(text, "From the model.")
-	if !ok || !slices.Contains(fillers, filler) || s.path != turn.PathFullModel {
+	if !ok || !slices.Contains(fillers["en"], filler) || s.path != turn.PathFullModel {
 		t.Fatalf("text %q; want a filler, then the answer", text)
 	}
 	t.Logf("first audio after %s", firstAudio)
@@ -84,5 +84,26 @@ func TestModelRejectsTools(t *testing.T) {
 	w.llmRejects = true
 	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "From the model." || len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[1], "tools 0: ") {
 		t.Fatalf("err %v, text %q, requests %q", err, s.text.String(), w.llmRequests)
+	}
+}
+
+// T16: the filler follows a set language; languages without phrases fall back to English.
+func TestFillerLanguage(t *testing.T) {
+	for lang, list := range map[string]string{"de": "de", "fi": "en"} {
+		w := searchSetup(t)
+		st := complete()
+		st.Language = &lang
+		m, err := w.load(t, st, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _, err := runTurn(t, m)
+		filler, _ := strings.CutSuffix(s.text.String(), "From the model.")
+		if err != nil || !slices.Contains(fillers[list], filler) {
+			t.Errorf("language %s: filler %q (%v), want one of %q", lang, filler, err, fillers[list])
+		}
+	}
+	if len(fillers["de"]) == 0 || len(fillers["en"]) == 0 {
+		t.Fatal("en and de fillers are built in")
 	}
 }

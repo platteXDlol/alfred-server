@@ -13,12 +13,12 @@ import (
 // Converse hands text to Home Assistant's built-in intents (fast path 1). handled is
 // false when HA answers with an error (e.g. no_intent_match): the text goes on to a model.
 // The agent is fixed, so HA never hands the text to its own LLM.
-func Converse(ctx context.Context, baseURL, token, text string) (reply string, handled bool, err error) {
+func Converse(ctx context.Context, baseURL, token, language, text string) (reply string, handled bool, err error) {
 	if baseURL == "" || token == "" {
 		return "", false, ErrNotConfigured
 	}
 	hc, rt := newHTTPClient(ctx, token)
-	body := map[string]string{"text": text, "agent_id": "conversation.home_assistant", "language": "en"}
+	body := map[string]string{"text": text, "agent_id": "conversation.home_assistant", "language": language}
 	var out struct {
 		Response struct {
 			ResponseType string `json:"response_type"`
