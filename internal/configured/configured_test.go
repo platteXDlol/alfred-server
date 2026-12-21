@@ -44,7 +44,7 @@ func ref(p, m, v string) *settings.ModelRef {
 }
 
 func complete() settings.Settings {
-	s := settings.Settings{AssistantName: "Jarvis", FormOfAddress: "Master"}
+	s := settings.Settings{AssistantName: "Jarvis", FormOfAddress: "Master", SessionIdleMinutes: 15}
 	s.Models.SpeechToText = ref("prov_audio", "whisper", "")
 	s.Models.TextToSpeech = ref("prov_audio", "kokoro", "bm_george")
 	s.Models.FullModel = ref("prov_llm", "qwen", "")
@@ -59,7 +59,7 @@ func TestMissingModel(t *testing.T) {
 	} {
 		s := complete()
 		clear(&s)
-		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}}, nil)
+		_, err := Load(context.Background(), fakeSettings{s: s}, fakeProviders{"prov_audio": {}, "prov_llm": {}}, nil, nil, "")
 		if nc, ok := errors.AsType[*turn.NotConfiguredError](err); !ok || nc.Job != job {
 			t.Errorf("without %s: err = %v", job, err)
 		}
@@ -115,11 +115,12 @@ func TestModelsCallTheConfiguredProviders(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	w := newWorld(t, haNoHit)
 	ctx := context.Background()
 	m, err := Load(ctx, fakeSettings{s: complete()}, fakeProviders{
 		"prov_audio": provider.NewConn(provider.OpenAI, srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, srv.URL+"/llm", ""),
-	}, newWorld(t, haNoHit).mem)
+	}, w.mem, w.conv, testDevice)
 	if err != nil {
 		t.Fatal(err)
 	}

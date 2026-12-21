@@ -90,8 +90,8 @@ func run(ctx context.Context) error {
 	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
 		st, err := settingsStore.Get(ctx)
 		return st.AssistantName, err
-	}, func(ctx context.Context) (turn.Models, error) {
-		return configured.Load(ctx, settingsStore, providers, memoryStore)
+	}, func(ctx context.Context, deviceID string) (turn.Models, error) {
+		return configured.Load(ctx, settingsStore, providers, memoryStore, conversationStore, deviceID)
 	})
 	link.OnTurn = func(deviceID string, r turn.Record) {
 		// Own context: a turn cut off by barge-in is still stored.

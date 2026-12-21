@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
+	"github.com/platteXDlol/alfred-server/internal/conversations"
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/memory"
 	"github.com/platteXDlol/alfred-server/internal/provider"
@@ -78,11 +79,18 @@ type world struct {
 	searxStatus int                       // SearXNG answer status (0 = 200)
 	searxDelay  time.Duration             // SearXNG answers after this long
 
-	mem        *memory.Store // the real store on a temporary database
-	llmMemory  string        // the full model calls memory with these JSON arguments
-	llmSystem  string        // system prompt of the last full-model request
-	fastSystem string        // system prompt of the last fast-model request
+	mem        *memory.Store        // the real store on a temporary database
+	conv       *conversations.Store // the real store on the same database
+	llmMsgs    []llmMsg             // messages of the last full-model request
+	llmContext int                  // /llm/v1/models reports this max_model_len (0 = 404)
+	llmMemory  string               // the full model calls memory with these JSON arguments
+	llmSystem  string               // system prompt of the last full-model request
+	fastSystem string               // system prompt of the last fast-model request
 }
+
+type llmMsg struct{ Role, Content string }
+
+const testDevice = "dev_test"
 
 func newWorld(t *testing.T, haAnswer string) *world {
 	t.Helper()
@@ -91,7 +99,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	w := &world{haAnswer: haAnswer, mem: memory.NewStore(d)}
+	w := &world{haAnswer: haAnswer, mem: memory.NewStore(d), conv: conversations.NewStore(d)}
 	ha := mcp.NewServer(&mcp.Implementation{Name: "home-assistant"}, nil)
 	ha.AddTool(&mcp.Tool{Name: "HassTurnOff", InputSchema: map[string]any{"type": "object"}},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -125,6 +133,12 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			}
 			w.fastCalls = append(w.fastCalls, req.Messages[len(req.Messages)-1].Content)
 			_, _ = rw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"The lamp is off.\"}}]}\n\ndata: [DONE]\n\n"))
+		case "/llm/v1/models":
+			if w.llmContext == 0 {
+				http.NotFound(rw, r)
+				return
+			}
+			_, _ = fmt.Fprintf(rw, `{"data":[{"id":"qwen","max_model_len":%d}]}`, w.llmContext)
 		case "/ha/api/conversation/process":
 			var req struct{ Language string }
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -149,6 +163,10 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			if req.Messages[0].Role == "system" {
 				w.llmSystem = req.Messages[0].Content
+			}
+			w.llmMsgs = nil
+			for _, m := range req.Messages {
+				w.llmMsgs = append(w.llmMsgs, llmMsg(m))
 			}
 			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), req.Messages[len(req.Messages)-1].Content))
 			if req.Tools != nil && w.llmRejects {
@@ -182,7 +200,7 @@ func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, 
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
 		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),
-	}, w.mem)
+	}, w.mem, w.conv, testDevice)
 }
 
 func runTurn(t *testing.T, m *Models) (*sink, time.Duration, error) {

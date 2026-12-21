@@ -31,7 +31,7 @@ type Devices interface {
 type Server struct {
 	devices       Devices
 	assistantName func(context.Context) (string, error)
-	models        func(context.Context) (turn.Models, error) // loaded per turn, so settings apply at once
+	models        func(ctx context.Context, deviceID string) (turn.Models, error) // loaded per turn, so settings apply at once
 	protocol      string
 	// OnTurn, if set before Serve, gets every finished turn's record (also cut-off ones).
 	// It runs before the device's next turn can start: keep it short.
@@ -54,7 +54,7 @@ const ProtocolVersion = "0.1.0"
 
 // New returns a Server speaking ProtocolVersion. assistantName is read for each
 // welcome, models for each voice turn.
-func New(devices Devices, assistantName func(context.Context) (string, error), models func(context.Context) (turn.Models, error)) *Server {
+func New(devices Devices, assistantName func(context.Context) (string, error), models func(ctx context.Context, deviceID string) (turn.Models, error)) *Server {
 	return &Server{
 		devices: devices, assistantName: assistantName, models: models, protocol: ProtocolVersion,
 		maxRecording: time.Minute,
