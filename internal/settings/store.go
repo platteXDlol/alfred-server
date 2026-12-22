@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
+	"github.com/platteXDlol/alfred-server/internal/weather"
 )
 
 // Role is a job Alfred needs a model for (contract: ModelSettings keys).
@@ -68,7 +69,7 @@ type Settings struct {
 	MemorySize         string             `json:"memorySize"`         // small, medium or large (limits: package memory)
 	SessionIdleMinutes int                `json:"sessionIdleMinutes"` // a device's conversation ends after this much silence
 	Personality        PersonalitySetting `json:"personality"`
-	WeatherLocation    *WeatherLocation   `json:"weatherLocation"` // nil = not set (T22 sets it)
+	WeatherLocation    *weather.Location  `json:"weatherLocation"` // nil = not set
 	Models             Models             `json:"models"`
 	HomeAssistant      struct {
 		URL      *string `json:"url"`
@@ -86,14 +87,6 @@ type PersonalitySetting struct {
 	Preset   string  `json:"preset"`   // butler, friendly, brief or custom
 	CustomID *string `json:"customId"` // saved personality used by custom; kept with the other presets
 	Text     string  `json:"-"`        // text of CustomID, for the system prompt
-}
-
-// WeatherLocation is the geocoded place for the weather (contract: WeatherLocation).
-type WeatherLocation struct {
-	Name      string  `json:"name"`
-	Country   string  `json:"country"`
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
 }
 
 // ErrPersonalityMissing means custom would have no (existing) saved personality; nothing was changed.
@@ -115,6 +108,8 @@ type Patch struct {
 	SessionIdleMinutes *int
 	PersonalityPreset  *string
 	PersonalityID      Field
+	WeatherSet         bool // WeatherLocation is sent; nil clears it
+	WeatherLocation    *weather.Location
 	Models             map[Role]*ModelRef
 	FastModelAnswers   *bool
 	HAURL              Field
@@ -156,12 +151,19 @@ type querier interface {
 
 func get(ctx context.Context, q querier) (Settings, error) {
 	var st Settings
+	var wName, wCountry sql.NullString
+	var wLat, wLon sql.NullFloat64
 	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size, session_idle_minutes,
-		personality_preset, personality_id, coalesce((SELECT text FROM personality WHERE id = personality_id), ''), ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers
+		personality_preset, personality_id, coalesce((SELECT text FROM personality WHERE id = personality_id), ''), ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers,
+		weather_name, weather_country, weather_latitude, weather_longitude
 		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize, &st.SessionIdleMinutes,
-		&st.Personality.Preset, &st.Personality.CustomID, &st.Personality.Text, &st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers)
+		&st.Personality.Preset, &st.Personality.CustomID, &st.Personality.Text, &st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers,
+		&wName, &wCountry, &wLat, &wLon)
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
+	}
+	if wName.Valid {
+		st.WeatherLocation = &weather.Location{Name: wName.String, Country: wCountry.String, Latitude: wLat.Float64, Longitude: wLon.Float64}
 	}
 	rows, err := q.QueryContext(ctx, "SELECT role, provider_id, model, voice, context_tokens, custom_voice_id FROM model_choice")
 	if err != nil {
@@ -233,6 +235,18 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		p.SearchURL.Set, p.SearchURL.Value,
 		p.SearchAPIKey.Set, searchKey); err != nil {
 		return Settings{}, fmt.Errorf("update settings: %w", err)
+	}
+	if p.WeatherSet {
+		l := p.WeatherLocation
+		if l == nil {
+			l = &weather.Location{}
+		}
+		set := p.WeatherLocation != nil
+		if _, err := tx.ExecContext(ctx, `UPDATE settings SET weather_name = ?, weather_country = ?, weather_latitude = ?, weather_longitude = ?`,
+			sql.NullString{String: l.Name, Valid: set}, sql.NullString{String: l.Country, Valid: set},
+			sql.NullFloat64{Float64: l.Latitude, Valid: set}, sql.NullFloat64{Float64: l.Longitude, Valid: set}); err != nil {
+			return Settings{}, fmt.Errorf("update weather location: %w", err)
+		}
 	}
 	st, err := get(ctx, tx)
 	if err != nil {

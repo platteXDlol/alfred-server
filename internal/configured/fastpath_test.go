@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/platteXDlol/alfred-server/internal/weather"
+
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
@@ -79,14 +81,17 @@ type world struct {
 	searxStatus int                       // SearXNG answer status (0 = 200)
 	searxDelay  time.Duration             // SearXNG answers after this long
 
-	mem        *memory.Store        // the real store on a temporary database
-	conv       *conversations.Store // the real store on the same database
-	llmMsgs    []llmMsg             // messages of the last full-model request
-	llmContext int                  // /llm/v1/models reports this max_model_len (0 = 404)
-	llmMemory  string               // the full model calls memory with these JSON arguments
-	llmRecall  string               // the full model calls session_search with this query
-	llmSystem  string               // system prompt of the last full-model request
-	fastSystem string               // system prompt of the last fast-model request
+	mem         *memory.Store        // the real store on a temporary database
+	conv        *conversations.Store // the real store on the same database
+	llmMsgs     []llmMsg             // messages of the last full-model request
+	llmContext  int                  // /llm/v1/models reports this max_model_len (0 = 404)
+	llmMemory   string               // the full model calls memory with these JSON arguments
+	llmRecall   string               // the full model calls session_search with this query
+	llmWeather  bool                 // the full model calls weather
+	meteoStatus int                  // Open-Meteo forecast answer status (0 = 200)
+	meteoCalls  int                  // forecast requests Open-Meteo received
+	llmSystem   string               // system prompt of the last full-model request
+	fastSystem  string               // system prompt of the last fast-model request
 }
 
 type llmMsg struct{ Role, Content string }
@@ -149,6 +154,14 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			_, _ = rw.Write([]byte(`{"text":"Turn on the kitchen light"}`))
 		case "/audio/v1/audio/speech":
 			_, _ = rw.Write(make([]byte, 4800))
+		case "/meteo/v1/forecast":
+			w.meteoCalls++
+			if w.meteoStatus != 0 {
+				rw.WriteHeader(w.meteoStatus)
+				return
+			}
+			_, _ = rw.Write([]byte(`{"current":{"temperature_2m":3,"weather_code":3},"daily":{"time":["2026-12-21","2026-12-22"],
+				"weather_code":[3,61],"temperature_2m_max":[5,6],"temperature_2m_min":[1,2],"precipitation_probability_max":[10,80],"precipitation_sum":[0,6.2]}}`))
 		case "/searx/search":
 			time.Sleep(w.searxDelay)
 			if w.searxStatus != 0 {
@@ -174,7 +187,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "") {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather) {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
@@ -184,6 +197,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmRecall != "" {
 					calls = append(calls, `{"index":2,"function":{"name":"session_search","arguments":`+strconv.Quote(`{"query":"`+w.llmRecall+`"}`)+`}}`)
+				}
+				if w.llmWeather {
+					calls = append(calls, `{"index":3,"function":{"name":"weather","arguments":"{}"}}`)
 				}
 				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[` + strings.Join(calls, ",") + `]}}]}` + "\n\ndata: [DONE]\n\n"))
 				return
@@ -195,6 +211,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 		}
 	}))
 	t.Cleanup(w.srv.Close)
+	old := weather.ForecastURL
+	weather.ForecastURL = w.srv.URL + "/meteo"
+	t.Cleanup(func() { weather.ForecastURL = old })
 	return w
 }
 

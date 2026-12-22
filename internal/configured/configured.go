@@ -21,6 +21,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/speech"
 	"github.com/platteXDlol/alfred-server/internal/turn"
 	"github.com/platteXDlol/alfred-server/internal/voices"
+	"github.com/platteXDlol/alfred-server/internal/weather"
 )
 
 // Settings is the part of the settings store a turn needs.
@@ -56,6 +57,7 @@ type Models struct {
 	fastAnswers   bool                      // speak the fast model's plain-text reply instead of handing it over
 	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
 	language      string                    // set answer language; "" = the user's
+	place         *weather.Location         // weather tool of the full model; nil = no location set
 	mem           Memory                    // memory tool of the full model
 	memory        string                    // memory part of the full model's system prompt
 	conv          Conversations             // where the exchanges of this device are stored
@@ -77,7 +79,7 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 	if err != nil {
 		return nil, err
 	}
-	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute}
+	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute, place: s.WeatherLocation}
 	if s.Language != nil {
 		m.language = *s.Language
 	}
