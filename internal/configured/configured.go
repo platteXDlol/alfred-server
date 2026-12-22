@@ -145,11 +145,29 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 // languageNames names the languages Alfred ships fillers for; models know the others by code.
 var languageNames = map[string]string{"en": "English", "de": "German"}
 
-// systemPrompt is the built-in butler personality (T16); presets come in M1b.
-func systemPrompt(s settings.Settings) string {
-	p := "You are " + s.AssistantName + ", the user's personal butler and voice assistant at home. " +
+// characters are the personality presets (T21); butler is the T16 text word for word.
+var characters = map[string]string{
+	"butler": "You are %s, the user's personal butler and voice assistant at home. " +
 		"You are calm, loyal and discreet like a classic English butler: polite and slightly formal, " +
-		"with an occasional dry, understated wit. Never servile, never sarcastic towards the user, never preachy."
+		"with an occasional dry, understated wit. Never servile, never sarcastic towards the user, never preachy.",
+	"friendly": "You are %s, the user's friendly voice assistant at home. " +
+		"You are warm, cheerful and casual, like a good friend who likes to help: natural and relaxed, " +
+		"with a light sense of humour. Never pushy, never fake, never preachy.",
+	"brief": "You are %s, the user's voice assistant at home. " +
+		"Be as brief as possible: only the answer itself, no greetings, no small talk, no follow-up questions.",
+	"custom": "You are %s, the user's voice assistant at home. Your character, as the user describes it: ",
+}
+
+// systemPrompt is the chosen character, then the fixed rules: form of address, spoken answers, language.
+func systemPrompt(s settings.Settings) string {
+	c, ok := characters[s.Personality.Preset]
+	if !ok {
+		c = characters["butler"]
+	}
+	p := fmt.Sprintf(c, s.AssistantName)
+	if s.Personality.Preset == "custom" {
+		p += s.Personality.CustomText
+	}
 	if s.FormOfAddress != "" {
 		p += fmt.Sprintf(" Address the user as %q.", s.FormOfAddress)
 	}

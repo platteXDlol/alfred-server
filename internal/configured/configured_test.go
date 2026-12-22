@@ -107,6 +107,34 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
+// T21: butler (the default) is word for word the T16 prompt, so existing installations sound as before.
+func TestSystemPromptButlerUnchanged(t *testing.T) {
+	s := complete()
+	s.Personality = settings.Personality{Preset: "butler", CustomText: "ignored"}
+	want := `You are Jarvis, the user's personal butler and voice assistant at home. You are calm, loyal and discreet like a classic English butler: polite and slightly formal, with an occasional dry, understated wit. Never servile, never sarcastic towards the user, never preachy. Address the user as "Master". Your answers are spoken aloud: keep them short, usually one or two sentences, in plain sentences without markdown, lists, emojis or read-out URLs. Answer in the language the user speaks.`
+	if p := systemPrompt(s); p != want {
+		t.Errorf("butler prompt changed:\n%s", p)
+	}
+}
+
+// T21: a preset replaces only the character; name, address, spoken and language rules stay.
+func TestSystemPromptPresets(t *testing.T) {
+	for preset, want := range map[string]string{"friendly": "warm", "brief": "as brief as possible", "custom": "A cheerful pirate."} {
+		s := complete()
+		s.Language = new("de")
+		s.Personality = settings.Personality{Preset: preset, CustomText: "A cheerful pirate."}
+		p := systemPrompt(s)
+		for _, w := range []string{want, "You are Jarvis", `"Master"`, "spoken aloud", "Always answer in German"} {
+			if !strings.Contains(p, w) {
+				t.Errorf("%s prompt lacks %q:\n%s", preset, w, p)
+			}
+		}
+		if strings.Contains(p, "butler") {
+			t.Errorf("%s prompt is still the butler:\n%s", preset, p)
+		}
+	}
+}
+
 // Each job reaches its own provider with its model and the voice from the settings.
 func TestModelsCallTheConfiguredProviders(t *testing.T) {
 	var calls []string
