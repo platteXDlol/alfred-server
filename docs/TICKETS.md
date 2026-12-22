@@ -224,3 +224,61 @@ base stays); empty reference text → transcribed with the configured speech to 
 - Given a 3 s or 40 s clip, then upload fails with a field error and nothing is stored.
 - Given a custom voice in settings, when Alfred speaks, then the TTS request carries `voice_ref` and `reference_text` (fake provider).
 Deps: T8, T10, protocol P6.
+
+## M1b (planned 2026-12-21)
+
+Order: P15 → T21 → T22 → T23 → P16 → T24 → T25 (web: W15 after T21, W16 after T22, W17 after T24).
+
+**T21 Personality presets** – `feat/personality-presets`
+`Settings.personality` (P15): presets `butler` (today's T16 text), `friendly`, `brief`, or `custom` with
+own text (max 2000 characters). The preset/custom text replaces only the character paragraph of the
+system prompt; name, form of address, spoken-answer rules, tool rules and the answer language stay
+fixed parts after it. The fast model's spoken small talk uses the same character paragraph.
+- Given preset `friendly`, when a turn runs, then the system prompt has the friendly paragraph and still the spoken-answer and language rules.
+- Given `custom` with an empty or 2001-character text, when saving, then a field error and nothing changes.
+- Given an existing installation, when it updates, then the preset is `butler` and answers sound as before.
+Deps: P15.
+
+**T22 Weather** – `feat/weather`
+Home Assistant first: with HA set up, a weather question goes through fast path 1 as today (HA answers
+when it has a weather entity). Otherwise the full model gets a `weather` tool: Open-Meteo forecast
+(current + next 3 days, metric) for `Settings.weatherLocation` (P15). Saving a place name geocodes it
+with Open-Meteo's geocoding API (name, country, latitude, longitude stored); unknown place → field error.
+Without a location the tool answers that one can be set in Settings → Assistant. Only coordinates leave
+the house (documented in the quick install).
+- Given a location and a fake Open-Meteo, when "Do I need an umbrella tomorrow?", then the tool returns tomorrow's rain chance and the answer uses it.
+- Given HA answers the weather intent, when asking, then Open-Meteo is not called.
+- Given "Atlantis-nowhere", when saving the location, then a field error and nothing is stored.
+- Given Open-Meteo is unreachable, when asking, then Alfred says the weather is unavailable (no crash, turn finishes).
+Deps: P15, T12.
+
+**T23 Shopping list via Home Assistant** – `feat/shopping-list`
+First check which to-do tools the real HA MCP server offers (adding via `HassListAddItem` is expected).
+Add what is missing as full-model tools through HA: list the items of a to-do list, mark one done/remove.
+List name from the request, default HA's "Shopping List". No own list in Alfred.
+- Given a fake HA with a to-do list, when "Put milk on the shopping list", then HA receives the add call (fast path) and Alfred confirms.
+- Given items in the list, when "What is on my shopping list?", then Alfred names them (full model, HA read).
+- Given HA is not set up, when asking for the list, then Alfred says the shopping list needs Home Assistant.
+Deps: T12, T13.
+
+**T24 Flashcard decks** – `feat/flashcards`
+`/decks` and cards per contract (P16): store decks and cards (front, back, SM-2 state: repetitions,
+interval days, ease 2.5, due date), CSV import (UTF-8; tab, comma or semicolon detected; quotes;
+1 MB / 5000 cards per deck; exact duplicates skipped; errors with line numbers, nothing imported on error).
+- Given a Quizlet export (`Fisch<TAB>fish` lines), when importing, then every line is a card and the count is returned.
+- Given a CSV with a line without a back side, when importing, then 400 names that line and no card is stored.
+- Given a deck, when it is deleted, then its cards and quiz progress are gone.
+Deps: P16.
+
+**T25 Flashcard quiz by voice** – `feat/flashcard-quiz`
+Full-model tools: `quiz_start(deck)` (fuzzy deck name; returns the first card's front), `quiz_grade(rating)`
+(again/hard/good/easy for the current card; applies SM-2, returns the right answer and the next card or
+"done"), `quiz_stop`. Due cards first, then new ones, at most 20 per session. The quiz state is per
+device and ends with the conversation (`sessionIdleMinutes`). The model judges answers leniently
+("a fish" = "fish") and derives the rating: wrong = again, partly right = hard, right = good,
+"that was easy" = easy.
+- Given a deck with a due card, when "Quiz me on Spanish", then Alfred asks that card.
+- Given a wrong answer, when graded `again`, then the card is due again in this session and SM-2 interval resets to 1 day.
+- Given a right answer graded `good` twice over two days, then the interval follows SM-2 (1, then 6 days).
+- Given "stop the quiz", then the session ends and progress so far is kept.
+Deps: T24, T15b.
