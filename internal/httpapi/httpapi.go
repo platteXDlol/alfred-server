@@ -12,6 +12,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/auth"
 	"github.com/platteXDlol/alfred-server/internal/conversations"
 	"github.com/platteXDlol/alfred-server/internal/device"
+	"github.com/platteXDlol/alfred-server/internal/flashcards"
 	"github.com/platteXDlol/alfred-server/internal/memory"
 	"github.com/platteXDlol/alfred-server/internal/provider"
 	"github.com/platteXDlol/alfred-server/internal/settings"
@@ -20,7 +21,7 @@ import (
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
-const ProtocolVersion = "0.8.0"
+const ProtocolVersion = "0.9.0"
 
 // maxBodyBytes caps request bodies; it also keeps huge passwords from tying up argon2.
 const maxBodyBytes = 64 << 10
@@ -35,6 +36,7 @@ type server struct {
 	memory        *memory.Store
 	conversations *conversations.Store
 	voices        *voices.Store
+	flashcards    *flashcards.Store
 	presence      Presence
 }
 
@@ -48,8 +50,8 @@ type Presence interface {
 
 // NewHandler returns the router for all /api/v1 endpoints.
 // Routes registered with private need a session (contract default); public ones do not.
-func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, memoryStore *memory.Store, conversationStore *conversations.Store, voiceStore *voices.Store, presence Presence) http.Handler {
-	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, memory: memoryStore, conversations: conversationStore, voices: voiceStore, presence: presence}
+func NewHandler(version string, authService *auth.Service, providers *provider.Store, devices *device.Store, settingsStore *settings.Store, turnsStore *turns.Store, memoryStore *memory.Store, conversationStore *conversations.Store, voiceStore *voices.Store, flashcardStore *flashcards.Store, presence Presence) http.Handler {
+	a := &server{auth: authService, limiter: auth.NewLimiter(), providers: providers, devices: devices, settings: settingsStore, turns: turnsStore, memory: memoryStore, conversations: conversationStore, voices: voiceStore, flashcards: flashcardStore, presence: presence}
 	mux := http.NewServeMux()
 	public := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, h) }
 	private := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, a.requireSession(h)) }
@@ -96,6 +98,15 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("POST /api/v1/personalities", a.createPersonality)
 	private("PATCH /api/v1/personalities/{id}", a.updatePersonality)
 	private("DELETE /api/v1/personalities/{id}", a.deletePersonality)
+	private("GET /api/v1/decks", a.listDecks)
+	private("POST /api/v1/decks", a.createDeck)
+	private("PATCH /api/v1/decks/{id}", a.updateDeck)
+	private("DELETE /api/v1/decks/{id}", a.deleteDeck)
+	private("GET /api/v1/decks/{id}/cards", a.listCards)
+	private("POST /api/v1/decks/{id}/cards", a.createCard)
+	private("PATCH /api/v1/decks/{id}/cards/{cardId}", a.updateCard)
+	private("DELETE /api/v1/decks/{id}/cards/{cardId}", a.deleteCard)
+	private("POST /api/v1/decks/{id}/import", a.importCards)
 	return mux
 }
 
