@@ -92,11 +92,12 @@ func run(ctx context.Context) error {
 	conversationStore := conversations.NewStore(database)
 	voiceStore := voices.NewStore(database, dir)
 	flashcardStore := flashcards.NewStore(database)
+	quizzes := flashcards.NewQuizzes(flashcardStore) // one per server: the running quiz of each device
 	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
 		st, err := settingsStore.Get(ctx)
 		return st.AssistantName, err
 	}, func(ctx context.Context, deviceID string) (turn.Models, error) {
-		return configured.Load(ctx, settingsStore, providers, memoryStore, conversationStore, voiceStore, deviceID)
+		return configured.Load(ctx, settingsStore, providers, memoryStore, conversationStore, voiceStore, quizzes, deviceID)
 	})
 	link.OnTurn = func(deviceID string, r turn.Record) {
 		// Own context: a turn cut off by barge-in is still stored.

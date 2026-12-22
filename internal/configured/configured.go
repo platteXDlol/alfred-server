@@ -14,6 +14,7 @@ import (
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
 	"github.com/platteXDlol/alfred-server/internal/conversations"
+	"github.com/platteXDlol/alfred-server/internal/flashcards"
 	"github.com/platteXDlol/alfred-server/internal/homeassistant"
 	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/provider"
@@ -58,6 +59,8 @@ type Models struct {
 	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
 	language      string                    // set answer language; "" = the user's
 	place         *weather.Location         // weather tool of the full model; nil = no location set
+	quiz          *flashcards.Quizzes       // flashcard quiz tools; nil = off
+	quizNow       *flashcards.Status        // the card the device's running quiz asks; nil = no quiz
 	mem           Memory                    // memory tool of the full model
 	memory        string                    // memory part of the full model's system prompt
 	conv          Conversations             // where the exchanges of this device are stored
@@ -74,12 +77,15 @@ var _ turn.Models = (*Models)(nil)
 // Load reads the settings once per turn, so changes apply to the next turn.
 // A job without a model gives *turn.NotConfiguredError; with Home Assistant set up
 // the full model is optional (Answer reports it when HA did not handle the text).
-func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conversations, vs Voices, deviceID string) (*Models, error) {
+func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conversations, vs Voices, qz *flashcards.Quizzes, deviceID string) (*Models, error) {
 	s, err := st.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute, place: s.WeatherLocation}
+	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute, place: s.WeatherLocation, quiz: qz}
+	if qz != nil {
+		m.quizNow = qz.Current(deviceID, m.idle)
+	}
 	if s.Language != nil {
 		m.language = *s.Language
 	}
@@ -216,8 +222,9 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 // route picks who answers.
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
+// During a flashcard quiz the full model judges every answer, so the fast paths are skipped.
 func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
-	if m.haReady() {
+	if m.haReady() && (m.quizNow == nil || m.llmModel == "") {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
 		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), user)
 		cancel()
