@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/platteXDlol/alfred-server/internal/flashcards"
+
 	"github.com/platteXDlol/alfred-server/internal/weather"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -89,11 +91,14 @@ type world struct {
 	llmRecall   string               // the full model calls session_search with this query
 	llmWeather  bool                 // the full model calls weather
 	llmTodo     string               // the full model calls todo_list with these JSON arguments
-	ha          *mcp.Server          // the fake Home Assistant, to add tools
-	meteoStatus int                  // Open-Meteo forecast answer status (0 = 200)
-	meteoCalls  int                  // forecast requests Open-Meteo received
-	llmSystem   string               // system prompt of the last full-model request
-	fastSystem  string               // system prompt of the last fast-model request
+	llmQuiz     string               // the full model calls this quiz tool: "name args"
+	cards       *flashcards.Store    // the real store on the same database
+	quiz        *flashcards.Quizzes
+	ha          *mcp.Server // the fake Home Assistant, to add tools
+	meteoStatus int         // Open-Meteo forecast answer status (0 = 200)
+	meteoCalls  int         // forecast requests Open-Meteo received
+	llmSystem   string      // system prompt of the last full-model request
+	fastSystem  string      // system prompt of the last fast-model request
 }
 
 type llmMsg struct{ Role, Content string }
@@ -107,7 +112,8 @@ func newWorld(t *testing.T, haAnswer string) *world {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	w := &world{haAnswer: haAnswer, mem: memory.NewStore(d), conv: conversations.NewStore(d)}
+	w := &world{haAnswer: haAnswer, mem: memory.NewStore(d), conv: conversations.NewStore(d), cards: flashcards.NewStore(d)}
+	w.quiz = flashcards.NewQuizzes(w.cards)
 	ha := mcp.NewServer(&mcp.Implementation{Name: "home-assistant"}, nil)
 	ha.AddTool(&mcp.Tool{Name: "HassTurnOff", InputSchema: map[string]any{"type": "object"}},
 		func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -190,7 +196,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "") {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
@@ -200,6 +206,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmRecall != "" {
 					calls = append(calls, `{"index":2,"function":{"name":"session_search","arguments":`+strconv.Quote(`{"query":"`+w.llmRecall+`"}`)+`}}`)
+				}
+				if name, args, ok := strings.Cut(w.llmQuiz, " "); ok {
+					calls = append(calls, `{"index":5,"function":{"name":"`+name+`","arguments":`+strconv.Quote(args)+`}}`)
 				}
 				if w.llmTodo != "" {
 					calls = append(calls, `{"index":4,"function":{"name":"todo_list","arguments":`+strconv.Quote(w.llmTodo)+`}}`)
@@ -229,7 +238,7 @@ func (w *world) load(t *testing.T, s settings.Settings, haURL string) (*Models, 
 		"prov_audio": provider.NewConn(provider.OpenAI, w.srv.URL+"/audio", ""),
 		"prov_llm":   provider.NewConn(provider.OpenAI, w.srv.URL+"/llm", ""),
 		"prov_fast":  provider.NewConn(provider.OpenAI, w.srv.URL+"/fast", ""),
-	}, w.mem, w.conv, nil, testDevice)
+	}, w.mem, w.conv, nil, w.quiz, testDevice)
 }
 
 func runTurn(t *testing.T, m *Models) (*sink, time.Duration, error) {

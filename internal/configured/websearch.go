@@ -35,8 +35,11 @@ var webSearchTool = llm.Tool{
 // and lists only changed before any web page was read, so nothing on a page can act or reach them.
 func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(string) error) error {
 	system := m.system + m.memory + m.earlier
+	if m.quizNow != nil {
+		system += quizPrompt(m.quizNow)
+	}
 	msgs := append(m.history[:len(m.history):len(m.history)], llm.Message{Role: "user", Content: user})
-	tools := []llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}
+	tools := append([]llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}, m.quizTools()...)
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
 	}
@@ -62,6 +65,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			m.sessionSearch(ctx, user, c.Args, &b)
 		case c.Name == weatherTool.Name:
 			m.weather(ctx, &b)
+		case m.quiz != nil && strings.HasPrefix(c.Name, "quiz_"):
+			m.quizCall(ctx, c, &b)
 		case c.Name == todoTool.Name:
 			m.todo(ctx, c.Args, &b)
 		case c.Name == memoryTool.Name:
