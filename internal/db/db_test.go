@@ -3,10 +3,13 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
+	"testing/fstest"
 )
 
 func countPersons(t *testing.T, d *sql.DB) int {
@@ -30,8 +33,8 @@ func TestOpenEmptyDataDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "alfred.db")); err != nil {
 		t.Fatalf("alfred.db not created: %v", err)
 	}
-	if v := userVersion(t, d); v != 13 {
-		t.Fatalf("user_version = %d, want 13", v)
+	if v := userVersion(t, d); v != 14 {
+		t.Fatalf("user_version = %d, want 14", v)
 	}
 	for _, table := range []string{"person", "room", "device", "owner", "session", "provider", "settings", "model_choice", "memory", "conversation", "exchange"} {
 		if !tableExists(t, d, table) {
@@ -155,5 +158,53 @@ func TestDeviceTokenHashIsUnique(t *testing.T) {
 	}
 	if _, err := d.Exec(ins, "dev_b"); err == nil {
 		t.Fatal("duplicate token_hash accepted")
+	}
+}
+
+// T26: the single custom text of T21 becomes a saved personality "Custom" and stays the chosen one
+// (customId is kept with the other presets, so switching back to custom finds it).
+func TestMigrationMovesCustomText(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		preset, text string
+		saved        bool
+		wantPreset   string
+		wantChosen   bool
+	}{
+		{"custom", "A pirate.", true, "custom", true},
+		{"friendly", "A pirate.", true, "friendly", true},
+		{"butler", "  ", false, "butler", false},
+	} {
+		d := memDB(t)
+		if _, err := d.Exec("PRAGMA foreign_keys = ON"); err != nil {
+			t.Fatal(err)
+		}
+		before := fstest.MapFS{}
+		for i := 1; i <= 13; i++ {
+			name, _ := fs.Glob(migrations, fmt.Sprintf("migrations/%04d_*.sql", i))
+			data, _ := fs.ReadFile(migrations, name[0])
+			before[name[0]] = &fstest.MapFile{Data: data}
+		}
+		if err := migrate(ctx, d, before); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec("UPDATE settings SET personality_preset = ?, personality_text = ?", tc.preset, tc.text); err != nil {
+			t.Fatal(err)
+		}
+		if err := migrate(ctx, d, migrations); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		var name, text sql.NullString
+		_ = d.QueryRow("SELECT count(*), max(name), max(text) FROM personality").Scan(&n, &name, &text)
+		var preset string
+		var active sql.NullString
+		if err := d.QueryRow("SELECT personality_preset, personality_id FROM settings").Scan(&preset, &active); err != nil {
+			t.Fatal(err)
+		}
+		if tc.saved != (n == 1) || (tc.saved && (name.String != "Custom" || text.String != tc.text)) ||
+			preset != tc.wantPreset || active.Valid != tc.wantChosen {
+			t.Errorf("%s/%q: %d saved (%v %v), preset %s, active %v", tc.preset, tc.text, n, name, text, preset, active)
+		}
 	}
 }

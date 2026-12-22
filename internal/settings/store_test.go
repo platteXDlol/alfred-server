@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/platteXDlol/alfred-server/internal/db"
@@ -48,7 +49,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small", SessionIdleMinutes: 15, Personality: Personality{Preset: "butler"}}
+	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small", SessionIdleMinutes: 15, Personality: PersonalitySetting{Preset: "butler"}}
 	if got != want {
 		t.Fatalf("Get = %+v, want %+v", got, want)
 	}
@@ -224,18 +225,42 @@ func TestSearchConnection(t *testing.T) {
 func TestPersonality(t *testing.T) {
 	s, _ := newStore(t)
 	ctx := context.Background()
-	if _, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom")}); !errors.Is(err, ErrCustomTextMissing) {
-		t.Fatalf("custom without text: err = %v", err)
+	if _, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom")}); !errors.Is(err, ErrPersonalityMissing) {
+		t.Fatalf("custom without a saved one: err = %v", err)
 	}
-	got, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom"), PersonalityText: ptr("A pirate.")})
-	if err != nil || got.Personality != (Personality{Preset: "custom", CustomText: "A pirate."}) {
-		t.Fatalf("custom = %+v, %v", got.Personality, err)
+	if _, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom"), PersonalityID: set("pers_nope")}); !errors.Is(err, ErrPersonalityMissing) {
+		t.Fatalf("custom with an unknown one: err = %v", err)
 	}
-	if _, err := s.Update(ctx, Patch{PersonalityText: ptr("")}); !errors.Is(err, ErrCustomTextMissing) {
-		t.Fatalf("clearing the text of custom: err = %v", err)
+	p, err := s.CreatePersonality(ctx, "Pirate", "A pirate.")
+	if err != nil || !strings.HasPrefix(p.ID, "pers_") {
+		t.Fatalf("CreatePersonality = %+v, %v", p, err)
 	}
-	got, err = s.Update(ctx, Patch{PersonalityPreset: ptr("friendly")})
-	if err != nil || got.Personality != (Personality{Preset: "friendly", CustomText: "A pirate."}) {
-		t.Fatalf("friendly keeps the text: %+v, %v", got.Personality, err)
+	if _, err := s.CreatePersonality(ctx, "PIRATE", "x"); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("same name: err = %v", err)
+	}
+	got, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom"), PersonalityID: set(p.ID)})
+	if err != nil || got.Personality.Preset != "custom" || *got.Personality.CustomID != p.ID || got.Personality.Text != "A pirate." {
+		t.Fatalf("chosen = %+v, %v", got.Personality, err)
+	}
+	if _, err := s.Update(ctx, Patch{PersonalityID: null()}); !errors.Is(err, ErrPersonalityMissing) {
+		t.Fatalf("custom losing its choice: err = %v", err)
+	}
+	if _, err := s.UpdatePersonality(ctx, p.ID, nil, ptr("A grumpy pirate.")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(ctx); got.Personality.Text != "A grumpy pirate." {
+		t.Errorf("text after edit = %q", got.Personality.Text)
+	}
+	if err := s.DeletePersonality(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(ctx); got.Personality != (PersonalitySetting{Preset: "butler"}) {
+		t.Errorf("after deleting the active one = %+v", got.Personality)
+	}
+	if err := s.DeletePersonality(ctx, p.ID); !errors.Is(err, ErrPersonalityNotFound) {
+		t.Errorf("delete twice: err = %v", err)
+	}
+	if _, err := s.UpdatePersonality(ctx, p.ID, ptr("x"), nil); !errors.Is(err, ErrPersonalityNotFound) {
+		t.Errorf("update deleted: err = %v", err)
 	}
 }

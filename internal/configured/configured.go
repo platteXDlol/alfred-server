@@ -166,7 +166,7 @@ func systemPrompt(s settings.Settings) string {
 	}
 	p := fmt.Sprintf(c, s.AssistantName)
 	if s.Personality.Preset == "custom" {
-		p += s.Personality.CustomText
+		p += s.Personality.Text
 	}
 	if s.FormOfAddress != "" {
 		p += fmt.Sprintf(" Address the user as %q.", s.FormOfAddress)

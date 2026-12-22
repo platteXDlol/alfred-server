@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.7.0
+  version: 0.8.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -37,6 +37,8 @@ tags:
     description: Voice turns and their timings
   - name: voices
     description: Custom voices (reference recordings for voice-cloning text to speech)
+  - name: personalities
+    description: The owner's saved personalities (own character descriptions)
 
 paths:
   /health:
@@ -451,7 +453,7 @@ paths:
                 language: null
                 memorySize: small
                 sessionIdleMinutes: 15
-                personality: { preset: butler, customText: "" }
+                personality: { preset: butler, customId: null }
                 weatherLocation: { name: Zürich, country: Switzerland, latitude: 47.36667, longitude: 8.55 }
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
@@ -483,7 +485,7 @@ paths:
                 language: de
                 memorySize: medium
                 sessionIdleMinutes: 30
-                personality: { preset: custom, customText: "A cheerful pirate who still answers precisely." }
+                personality: { preset: custom, customId: pers_r8m2k6w1q9zt }
                 weatherLocation: { name: Berlin, country: Germany, latitude: 52.52437, longitude: 13.41053 }
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
@@ -770,6 +772,80 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /personalities:
+    get:
+      operationId: listPersonalities
+      tags: [personalities]
+      summary: Saved personalities, oldest first
+      responses:
+        "200":
+          description: Saved personalities
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Personality" }
+              example:
+                - { id: pers_r8m2k6w1q9zt, name: Pirate, text: "A cheerful pirate who still answers precisely.", createdAt: "2026-12-22T09:14:03Z" }
+                - { id: pers_c4v7n2x8b5lq, name: Coach, text: "A motivating sports coach: short, energetic, encouraging.", createdAt: "2026-12-22T09:20:41Z" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createPersonality
+      tags: [personalities]
+      summary: Save a personality
+      description: Names and text are trimmed. Saving does not choose it; set `Settings.personality` for that.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonalityInput" }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Personality" }
+              example: { id: pers_r8m2k6w1q9zt, name: Pirate, text: "A cheerful pirate who still answers precisely.", createdAt: "2026-12-22T09:14:03Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/PersonalityNameTaken" }
+
+  /personalities/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updatePersonality
+      tags: [personalities]
+      summary: Rename a personality or change its text
+      description: A change to the active personality applies from the next turn.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonalityPatch" }
+      responses:
+        "200":
+          description: Updated personality
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Personality" }
+              example: { id: pers_r8m2k6w1q9zt, name: Old pirate, text: "A grumpy old pirate who still answers precisely.", createdAt: "2026-12-22T09:14:03Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/PersonalityNameTaken" }
+    delete:
+      operationId: deletePersonality
+      tags: [personalities]
+      summary: Delete a personality
+      description: >-
+        If it is the active one (`Settings.personality.customId`), the server sets the personality back
+        to `{ preset: butler, customId: null }`, so Alfred is the butler again.
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
 components:
   securitySchemes:
     session:
@@ -802,6 +878,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { code: unauthorized, message: Not logged in. }
+    PersonalityNameTaken:
+      description: Another saved personality has this name (ignoring case); nothing was changed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: name_taken, message: A personality with this name already exists., fields: { name: Choose another name. } }
     NotFound:
       description: No such resource
       content:
@@ -989,7 +1071,7 @@ components:
           description: >-
             A conversation with a device ends after this many minutes of silence; the next turn starts a new
             one. Within a conversation the full model sees the earlier exchanges.
-        personality: { $ref: "#/components/schemas/Personality" }
+        personality: { $ref: "#/components/schemas/PersonalitySetting" }
         weatherLocation:
           oneOf: [{ $ref: "#/components/schemas/WeatherLocation" }, { type: "null" }]
           description: >-
@@ -1012,9 +1094,9 @@ components:
             url: { type: [string, "null"], format: uri }
             hasApiKey: { type: boolean }
 
-    Personality:
+    PersonalitySetting:
       type: object
-      required: [preset, customText]
+      required: [preset, customId]
       properties:
         preset:
           type: string
@@ -1022,25 +1104,48 @@ components:
           default: butler
           description: >-
             Alfred's character: butler (calm, formal, dry wit), friendly (warm, casual), brief (as short
-            as possible) or custom (customText). It only replaces the character description; the rules
-            for spoken answers, tools and the answer language stay.
-        customText:
-          type: string
-          maxLength: 2000
-          examples: ["A cheerful pirate who still answers precisely."]
-          description: Own character description, used when preset is custom; kept when another preset is chosen.
+            as possible) or custom (the saved personality `customId`). It only replaces the character
+            description; the rules for spoken answers, tools and the answer language stay.
+        customId:
+          type: [string, "null"]
+          examples: [pers_r8m2k6w1q9zt]
+          description: >-
+            The saved personality (`/personalities`) used when preset is custom; null otherwise.
+            Kept when another preset is chosen, so switching back needs no new choice.
+
+    PersonalitySettingPatch:
+      type: object
+      minProperties: 1
+      properties:
+        preset: { type: string, enum: [butler, friendly, brief, custom] }
+        customId:
+          type: [string, "null"]
+          description: >-
+            Absent keeps the stored one. custom needs an existing saved personality (sent or stored),
+            otherwise 400 with a field error at `personality.customId`.
+
+    Personality:
+      type: object
+      required: [id, name, text, createdAt]
+      properties:
+        id: { type: string, examples: [pers_r8m2k6w1q9zt] }
+        name: { type: string, examples: [Pirate] }
+        text: { type: string, examples: ["A cheerful pirate who still answers precisely."] }
+        createdAt: { type: string, format: date-time }
+
+    PersonalityInput:
+      type: object
+      required: [name, text]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40, description: "Unique, ignoring case; shown in the personality choice" }
+        text: { type: string, minLength: 1, maxLength: 2000, description: The character description }
 
     PersonalityPatch:
       type: object
       minProperties: 1
       properties:
-        preset: { type: string, enum: [butler, friendly, brief, custom] }
-        customText:
-          type: string
-          maxLength: 2000
-          description: >-
-            Absent keeps the stored text. Choosing custom needs a non-empty text (sent or stored),
-            otherwise 400 with a field error at `personality.customText`.
+        name: { type: string, minLength: 1, maxLength: 40 }
+        text: { type: string, minLength: 1, maxLength: 2000 }
 
     WeatherLocation:
       type: object
@@ -1094,7 +1199,7 @@ components:
           description: >-
             A conversation with a device ends after this many minutes of silence; the next turn starts a new
             one. Within a conversation the full model sees the earlier exchanges.
-        personality: { $ref: "#/components/schemas/PersonalityPatch" }
+        personality: { $ref: "#/components/schemas/PersonalitySettingPatch" }
         weatherLocation:
           type: [string, "null"]
           minLength: 1

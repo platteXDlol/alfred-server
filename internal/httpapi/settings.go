@@ -106,15 +106,15 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && p.PersonalityText == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && !p.PersonalityID.Set && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
 	}
 	st, err := a.settings.Update(r.Context(), p)
 	// A provider deleted between the check above and the update.
-	if errors.Is(err, settings.ErrCustomTextMissing) {
-		writeFieldErrors(w, map[string]string{"personality.customText": "Write a character description for the custom personality."})
+	if errors.Is(err, settings.ErrPersonalityMissing) {
+		writeFieldErrors(w, map[string]string{"personality.customId": "Choose one of your saved personalities."})
 		return
 	}
 	if unknown, ok := errors.AsType[*settings.UnknownProviderError](err); ok {
@@ -131,11 +131,11 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-// personality reads the PersonalityPatch; whether custom has a text is checked by the store.
+// personality reads the PersonalitySettingPatch; whether custom has an existing choice is checked by the store.
 func personality(fields map[string]string, raw json.RawMessage, p *settings.Patch) {
 	var in map[string]json.RawMessage
 	if json.Unmarshal(raw, &in) != nil || len(in) == 0 {
-		fields["personality"] = "Must be an object with preset and/or customText."
+		fields["personality"] = "Must be an object with preset and/or customId."
 		return
 	}
 	if raw, ok := in["preset"]; ok {
@@ -144,20 +144,7 @@ func personality(fields map[string]string, raw json.RawMessage, p *settings.Patc
 			fields["personality.preset"] = "Must be butler, friendly, brief or custom."
 		}
 	}
-	if raw, ok := in["customText"]; ok {
-		if json.Unmarshal(raw, &p.PersonalityText) != nil || p.PersonalityText == nil {
-			fields["personality.customText"] = "Must be a string."
-			return
-		}
-		p.PersonalityText = new(strings.TrimSpace(*p.PersonalityText))
-		if utf8.RuneCountInString(*p.PersonalityText) > 2000 {
-			fields["personality.customText"] = "Must be at most 2000 characters."
-		}
-	}
-	if fields["personality.customText"] == "" && p.PersonalityPreset != nil && *p.PersonalityPreset == "custom" &&
-		p.PersonalityText != nil && *p.PersonalityText == "" {
-		fields["personality.customText"] = "Write a character description for the custom personality."
-	}
+	p.PersonalityID = nullable(fields, "personality.customId", in["customId"])
 }
 
 // testResult is the contract's TestResult.

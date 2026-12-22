@@ -239,6 +239,15 @@ fixed parts after it. The fast model's spoken small talk uses the same character
 - Given an existing installation, when it updates, then the preset is `butler` and answers sound as before.
 Deps: P15.
 
+**T26 Saved personalities** – `feat/saved-personalities`
+Owner (2026-12-22): own personalities are a saved list (contract v0.8.0, P17). Table `personality`
+(name unique ignoring case), `/personalities` CRUD, `Settings.personality` = `{ preset, customId }`.
+Migration moves the single T21 text into a saved personality "Custom" (kept as the choice).
+- Given a saved personality chosen as custom, when a turn runs, then its text is the character paragraph.
+- Given the active personality, when it is deleted, then the preset is butler.
+- Given an installation with a T21 custom text, when it updates, then the text is a saved personality "Custom" and still chosen.
+Deps: P17, T21.
+
 **T22 Weather** – `feat/weather`
 Home Assistant first: with HA set up, a weather question goes through fast path 1 as today (HA answers
 when it has a weather entity). Otherwise the full model gets a `weather` tool: Open-Meteo forecast

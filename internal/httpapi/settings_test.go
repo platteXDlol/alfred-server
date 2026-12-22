@@ -24,7 +24,7 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 
 	r := a.do(c, "GET", "/settings", "")
 	expect(t, r, http.StatusOK, "")
-	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> memorySize:small models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] personality:map[customText: preset:butler] search:map[hasApiKey:false kind:<nil> url:<nil>] sessionIdleMinutes:15 weatherLocation:<nil>]"; fmt.Sprint(r.body) != want {
+	if want := "map[assistantName:Alfred formOfAddress: homeAssistant:map[hasToken:false url:<nil>] language:<nil> memorySize:small models:map[fastModel:<nil> fastModelAnswers:false fullModel:<nil> speechToText:<nil> textToSpeech:<nil>] personality:map[customId:<nil> preset:butler] search:map[hasApiKey:false kind:<nil> url:<nil>] sessionIdleMinutes:15 weatherLocation:<nil>]"; fmt.Sprint(r.body) != want {
 		t.Fatalf("defaults = %v", r.body)
 	}
 
@@ -35,7 +35,6 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 		"language": "de",
 		"memorySize": "medium",
 		"sessionIdleMinutes": 30,
-		"personality": {"preset": "custom", "customText": " A cheerful pirate. "},
 		"models": {
 			"fastModel": {"providerId": "`+prov+`", "model": " llama3.2:3b ", "contextTokens": 4096},
 			"fastModelAnswers": true,
@@ -62,19 +61,6 @@ func TestSettingsDefaultsAndUpdate(t *testing.T) {
 	if fmt.Sprint(r.body["homeAssistant"]) != "map[hasToken:true url:http://homeassistant.local:8123]" {
 		t.Errorf("homeAssistant = %v", r.body["homeAssistant"])
 	}
-	if fmt.Sprint(r.body["personality"]) != "map[customText:A cheerful pirate. preset:custom]" {
-		t.Errorf("personality = %v", r.body["personality"])
-	}
-	// Another preset keeps the own text; custom cannot lose its text.
-	r = a.do(c, "PATCH", "/settings", `{"personality": {"preset": "brief"}}`)
-	if expect(t, r, http.StatusOK, ""); fmt.Sprint(r.body["personality"]) != "map[customText:A cheerful pirate. preset:brief]" {
-		t.Errorf("personality after brief = %v", r.body["personality"])
-	}
-	fieldError(t, a.do(c, "PATCH", "/settings", `{"personality": {"preset": "custom", "customText": ""}}`), "personality.customText")
-	r = a.do(c, "PATCH", "/settings", `{"personality": {"preset": "custom"}}`)
-	expect(t, r, http.StatusOK, "")
-	fieldError(t, a.do(c, "PATCH", "/settings", `{"personality": {"customText": " "}}`), "personality.customText")
-
 	// Only the fields sent change; null clears a model, a URL and a secret.
 	r = a.do(c, "PATCH", "/settings", `{"models": {"fastModel": null}, "homeAssistant": {"token": null}, "search": {"url": null}, "language": null}`)
 	expect(t, r, http.StatusOK, "")
@@ -123,10 +109,10 @@ func TestSettingsValidation(t *testing.T) {
 		{`{"personality": null}`, "personality"},
 		{`{"personality": {}}`, "personality"},
 		{`{"personality": {"preset": "pirate"}}`, "personality.preset"},
-		{`{"personality": {"preset": "custom"}}`, "personality.customText"}, // no stored text yet
-		{`{"personality": {"preset": "custom", "customText": "  "}}`, "personality.customText"},
-		{`{"personality": {"preset": "custom", "customText": "` + strings.Repeat("ä", 2001) + `"}}`, "personality.customText"},
-		{`{"personality": {"customText": 42}}`, "personality.customText"},
+		{`{"personality": {"preset": "custom"}}`, "personality.customId"}, // none chosen yet
+		{`{"personality": {"preset": "custom", "customId": "pers_nope"}}`, "personality.customId"},
+		{`{"personality": {"customId": 42}}`, "personality.customId"},
+		{`{"personality": {"preset": null}}`, "personality.preset"},
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": "x", "contextTokens": 511}}}`, "models.fullModel"},
 		{`{"models": {"fullModel": {"providerId": "` + prov + `", "model": "x", "contextTokens": 2000001}}}`, "models.fullModel"},
 		{`{"models": {"speechToText": {"providerId": "` + prov + `", "model": "x", "contextTokens": 4096}}}`, "models.speechToText"},
