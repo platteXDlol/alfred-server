@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.8.0
+  version: 0.9.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -39,6 +39,8 @@ tags:
     description: Custom voices (reference recordings for voice-cloning text to speech)
   - name: personalities
     description: The owner's saved personalities (own character descriptions)
+  - name: flashcards
+    description: Flashcard decks and cards for the voice quiz (SM-2 scheduling)
 
 paths:
   /health:
@@ -846,6 +848,194 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /decks:
+    get:
+      operationId: listDecks
+      tags: [flashcards]
+      summary: Flashcard decks, oldest first
+      responses:
+        "200":
+          description: Decks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Deck" }
+              example:
+                - { id: deck_m3k8q1z7w2pa, name: Spanish, cardCount: 120, dueCount: 14, newCount: 30, createdAt: "2026-12-22T10:05:00Z" }
+                - { id: deck_h2w7r4n9c5xe, name: Capitals, cardCount: 0, dueCount: 0, newCount: 0, createdAt: "2026-12-22T10:20:13Z" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      operationId: createDeck
+      tags: [flashcards]
+      summary: Create an empty deck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeckInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+              example: { id: deck_m3k8q1z7w2pa, name: Spanish, cardCount: 0, dueCount: 0, newCount: 0, createdAt: "2026-12-22T10:05:00Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/DeckNameTaken" }
+
+  /decks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateDeck
+      tags: [flashcards]
+      summary: Rename a deck
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeckInput" }
+      responses:
+        "200":
+          description: Updated deck
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deck" }
+              example: { id: deck_m3k8q1z7w2pa, name: Spanish A1, cardCount: 120, dueCount: 14, newCount: 30, createdAt: "2026-12-22T10:05:00Z" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/DeckNameTaken" }
+    delete:
+      operationId: deleteDeck
+      tags: [flashcards]
+      summary: Delete a deck with all its cards and their quiz progress
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /decks/{id}/cards:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listCards
+      tags: [flashcards]
+      summary: All cards of a deck, oldest first (at most 5000)
+      responses:
+        "200":
+          description: Cards
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Card" }
+              example:
+                - { id: card_t5n9c2x6v1rb, front: Fisch, back: fish, due: "2026-12-23", intervalDays: 6, repetitions: 2 }
+                - { id: card_q8m1d4k7z3wn, front: Hund, back: dog, due: null, intervalDays: 0, repetitions: 0 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createCard
+      tags: [flashcards]
+      summary: Add a card; it is new (never asked) until the first quiz
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CardInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+              example: { id: card_q8m1d4k7z3wn, front: Hund, back: dog, due: null, intervalDays: 0, repetitions: 0 }
+        "400":
+          description: Invalid input, or the deck already has 5000 cards
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: deck_full, message: A deck holds at most 5000 cards. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /decks/{id}/cards/{cardId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/CardId"
+    patch:
+      operationId: updateCard
+      tags: [flashcards]
+      summary: Change the front and/or back; the quiz progress stays
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CardPatch" }
+      responses:
+        "200":
+          description: Updated card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+              example: { id: card_t5n9c2x6v1rb, front: Fisch, back: the fish, due: "2026-12-23", intervalDays: 6, repetitions: 2 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteCard
+      tags: [flashcards]
+      summary: Delete a card
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /decks/{id}/import:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: importCards
+      tags: [flashcards]
+      summary: Add cards from CSV (e.g. a Quizlet or Anki text export)
+      description: |
+        UTF-8 text, one card per line: front, then back, separated by tab, comma or semicolon
+        (detected from the first line). Double quotes allow separators and line breaks inside a field.
+        Empty lines are skipped, and so are cards with the same front and back as one in the deck.
+        All or nothing: a bad line imports no card at all.
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string, maxLength: 1048576 }
+            example: "Fisch\tfish\nHund\tdog\n"
+      responses:
+        "200":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+              example: { added: 2, skipped: 0 }
+        "400":
+          description: >-
+            A bad line (named in `fields.csv`), no cards, or more than 5000 cards in the deck afterwards;
+            nothing was imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: invalid_csv, message: Some fields are invalid., fields: { csv: "Line 3: no back side." } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413":
+          description: CSV larger than 1 MB; nothing was imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { code: too_large, message: "The file is 1.4 MB; the limit is 1 MB." }
+
 components:
   securitySchemes:
     session:
@@ -861,6 +1051,11 @@ components:
   parameters:
     Id:
       name: id
+      in: path
+      required: true
+      schema: { type: string }
+    CardId:
+      name: cardId
       in: path
       required: true
       schema: { type: string }
@@ -884,6 +1079,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { code: name_taken, message: A personality with this name already exists., fields: { name: Choose another name. } }
+    DeckNameTaken:
+      description: Another deck has this name (ignoring case), so a voice quiz could not tell them apart; nothing was changed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { code: name_taken, message: A deck with this name already exists., fields: { name: Choose another name. } }
     NotFound:
       description: No such resource
       content:
@@ -1146,6 +1347,62 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 40 }
         text: { type: string, minLength: 1, maxLength: 2000 }
+
+    Deck:
+      type: object
+      required: [id, name, cardCount, dueCount, newCount, createdAt]
+      properties:
+        id: { type: string, examples: [deck_m3k8q1z7w2pa] }
+        name: { type: string, examples: [Spanish] }
+        cardCount: { type: integer, minimum: 0, maximum: 5000 }
+        dueCount: { type: integer, minimum: 0, description: Cards already asked whose next review is today or earlier }
+        newCount: { type: integer, minimum: 0, description: Cards never asked yet }
+        createdAt: { type: string, format: date-time }
+
+    DeckInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Trimmed; unique ignoring case. Say "Quiz me on <name>" to start a voice quiz.
+
+    Card:
+      type: object
+      required: [id, front, back, due, intervalDays, repetitions]
+      properties:
+        id: { type: string, examples: [card_t5n9c2x6v1rb] }
+        front: { type: string, description: What Alfred asks }
+        back: { type: string, description: The right answer }
+        due:
+          type: [string, "null"]
+          format: date
+          description: Day of the next review (the server's local date); null = new, never asked
+        intervalDays: { type: integer, minimum: 0, description: SM-2 interval; 0 for a new card }
+        repetitions: { type: integer, minimum: 0, description: Right answers in a row (SM-2) }
+
+    CardInput:
+      type: object
+      required: [front, back]
+      properties:
+        front: { type: string, minLength: 1, maxLength: 500, description: Trimmed }
+        back: { type: string, minLength: 1, maxLength: 500, description: Trimmed }
+
+    CardPatch:
+      type: object
+      minProperties: 1
+      properties:
+        front: { type: string, minLength: 1, maxLength: 500 }
+        back: { type: string, minLength: 1, maxLength: 500 }
+
+    ImportResult:
+      type: object
+      required: [added, skipped]
+      properties:
+        added: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0, description: Lines with the same front and back as a card already in the deck (or earlier in the file) }
 
     WeatherLocation:
       type: object

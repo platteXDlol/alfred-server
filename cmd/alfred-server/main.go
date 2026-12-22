@@ -19,6 +19,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/device"
 	"github.com/platteXDlol/alfred-server/internal/devicelink"
+	"github.com/platteXDlol/alfred-server/internal/flashcards"
 	"github.com/platteXDlol/alfred-server/internal/httpapi"
 	"github.com/platteXDlol/alfred-server/internal/memory"
 	"github.com/platteXDlol/alfred-server/internal/provider"
@@ -90,6 +91,7 @@ func run(ctx context.Context) error {
 	memoryStore := memory.NewStore(database)
 	conversationStore := conversations.NewStore(database)
 	voiceStore := voices.NewStore(database, dir)
+	flashcardStore := flashcards.NewStore(database)
 	link := devicelink.New(devices, func(ctx context.Context) (string, error) {
 		st, err := settingsStore.Get(ctx)
 		return st.AssistantName, err
@@ -125,7 +127,7 @@ func run(ctx context.Context) error {
 		cancel()
 		linkErr <- err
 	}()
-	api := httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, voiceStore, link)
+	api := httpapi.NewHandler(version, auth.New(database), providers, devices, settingsStore, turnsStore, memoryStore, conversationStore, voiceStore, flashcardStore, link)
 	httpErr := serve(ctx, ln, webui.Handler(api, os.Getenv("ALFRED_WEB_DIR")))
 	cancel()
 	return errors.Join(httpErr, <-linkErr)
