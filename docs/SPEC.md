@@ -60,9 +60,10 @@ user decides per provider whether it runs locally or in the cloud.
   US-18 proactive speech with presence, US-19 updates and backups.
 - **Could (later)**: US-13 voice recognition and roles, US-20 child mode.
 
-**M1b scope (decided 2026-12-21)** – tickets P15–P16, T21–T25, W15–W17:
-- **US-17 Personality**: presets Butler (today's), Friendly, Brief, plus Custom (own text, max 2000
-  characters). The preset or text only replaces the character description; the rules for spoken
+**M1b scope (decided 2026-12-21, done 2026-12-22 with server v0.3.0 / web v0.2.0)** – tickets
+P15–P17, T21–T26, W15–W17:
+- **US-17 Personality**: presets Butler (today's), Friendly, Brief, plus saved own personalities
+  (name + text, max 2000 characters; added 2026-12-22, P17/T26). The preset or text only replaces the character description; the rules for spoken
   answers, tools and answer language stay fixed. Name and form of address stay separate settings.
   Emotions in voice and model come with the 3D character (M3).
 - **US-15 Weather**: Home Assistant first (its weather intent answers on fast path 1 when HA has a
@@ -90,9 +91,9 @@ user decides per provider whether it runs locally or in the cloud.
 ## Data model (first sketch)
 Core (M1a): person (one in v1), rooms, devices, providers, settings, sessions/turns with
 timings, per-person `USER.md` / `MEMORY.md`.
-M1b: settings `personality` (preset + custom text) and `weatherLocation` (name, latitude,
-longitude); flashcard decks, cards with SM-2 state (repetitions, interval, ease, due date), a quiz
-session per device (deck, current card).
+M1b: saved personalities (name, text) and settings `personality` (preset + chosen saved one) and
+`weatherLocation` (name, country, latitude, longitude); flashcard decks, cards with SM-2 state
+(repetitions, interval, ease, due date); the running quiz per device lives in memory (deck, current card).
 Later: devices (type, room, capabilities, position relative to screen for the jump),
 rooms, reminders/scheduled jobs, timers, flashcard decks + cards + review stats,
 routines, permission file (per device, allow-list), proactive-speech settings per room.

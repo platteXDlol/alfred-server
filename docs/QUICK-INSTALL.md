@@ -91,6 +91,9 @@ the Talk page cannot record. Either:
 - **Settings → Assistant → Weather location**: a town name for weather questions. If Home Assistant
   has a weather entity, it answers first; otherwise Alfred asks Open-Meteo (free, no key). Only the
   town name (once, when saving) and its coordinates leave the house.
+- **Settings → Assistant → Personality**: Butler, Friendly, Brief or your own saved personalities.
+- **Flashcards**: create a deck, add cards or import a CSV (Quizlet or Anki text export), then say
+  "Quiz me on <deck>".
 - **Devices**: pair speakers and apps with a pairing code (they connect to port 10700).
 
 ## Keep it running
@@ -99,6 +102,6 @@ the Talk page cannot record. Either:
   stored keys and tokens. Without the key they cannot be read.
 - **Update**: `docker compose -f compose.image.yml pull && docker compose -f compose.image.yml up -d`.
   The database is migrated on start. To update only on purpose, pin a version in the compose file
-  (`ghcr.io/plattexdlol/alfred-server:0.2.0`).
+  (`ghcr.io/plattexdlol/alfred-server:0.3.0`).
 - **Forgot the password**: `docker compose -f compose.image.yml exec alfred-server /alfred-server reset-password`.
 - **Something is wrong**: `docker compose -f compose.image.yml logs alfred-server`.
