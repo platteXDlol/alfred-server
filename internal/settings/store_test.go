@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/platteXDlol/alfred-server/internal/weather"
+
 	"github.com/platteXDlol/alfred-server/internal/db"
 	"github.com/platteXDlol/alfred-server/internal/secretbox"
 )
@@ -262,5 +264,21 @@ func TestPersonality(t *testing.T) {
 	}
 	if _, err := s.UpdatePersonality(ctx, p.ID, ptr("x"), nil); !errors.Is(err, ErrPersonalityNotFound) {
 		t.Errorf("update deleted: err = %v", err)
+	}
+}
+
+func TestWeatherLocation(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	zurich := weather.Location{Name: "Zürich", Country: "Switzerland", Latitude: 47.36667, Longitude: 8.55}
+	got, err := s.Update(ctx, Patch{WeatherSet: true, WeatherLocation: &zurich})
+	if err != nil || got.WeatherLocation == nil || *got.WeatherLocation != zurich {
+		t.Fatalf("set = %+v, %v", got.WeatherLocation, err)
+	}
+	if got, _ := s.Update(ctx, Patch{AssistantName: ptr("Jarvis")}); got.WeatherLocation == nil {
+		t.Fatal("another change cleared the location")
+	}
+	if got, err := s.Update(ctx, Patch{WeatherSet: true}); err != nil || got.WeatherLocation != nil {
+		t.Fatalf("clear = %+v, %v", got.WeatherLocation, err)
 	}
 }

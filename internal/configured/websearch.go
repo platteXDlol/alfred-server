@@ -36,7 +36,7 @@ var webSearchTool = llm.Tool{
 func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(string) error) error {
 	system := m.system + m.memory + m.earlier
 	msgs := append(m.history[:len(m.history):len(m.history)], llm.Message{Role: "user", Content: user})
-	tools := []llm.Tool{memoryTool, sessionSearchTool}
+	tools := []llm.Tool{memoryTool, sessionSearchTool, weatherTool}
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
 	}
@@ -60,6 +60,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 		switch {
 		case c.Name == sessionSearchTool.Name:
 			m.sessionSearch(ctx, user, c.Args, &b)
+		case c.Name == weatherTool.Name:
+			m.weather(ctx, &b)
 		case c.Name == memoryTool.Name:
 			fmt.Fprintf(&b, "\nYou used the memory tool: %s\n", editMemory(ctx, m.mem, c.Args))
 		case c.Name == webSearchTool.Name && m.search.Kind != "" && !searched:

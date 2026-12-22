@@ -87,6 +87,9 @@ the Talk page cannot record. Either:
 - **Settings → Home Assistant**: address and a long-lived access token, so Alfred can switch lights
   and more.
 - **Settings → Web search**: SearXNG, Brave or Tavily for questions about current events.
+- **Settings → Assistant → Weather location**: a town name for weather questions. If Home Assistant
+  has a weather entity, it answers first; otherwise Alfred asks Open-Meteo (free, no key). Only the
+  town name (once, when saving) and its coordinates leave the house.
 - **Devices**: pair speakers and apps with a pairing code (they connect to port 10700).
 
 ## Keep it running

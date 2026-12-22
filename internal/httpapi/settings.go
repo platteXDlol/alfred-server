@@ -16,6 +16,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/search"
 	"github.com/platteXDlol/alfred-server/internal/settings"
 	"github.com/platteXDlol/alfred-server/internal/voices"
+	"github.com/platteXDlol/alfred-server/internal/weather"
 )
 
 func (a *server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -40,6 +41,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		MemorySize    json.RawMessage            `json:"memorySize"`
 		SessionIdle   json.RawMessage            `json:"sessionIdleMinutes"`
 		Personality   json.RawMessage            `json:"personality"`
+		Weather       json.RawMessage            `json:"weatherLocation"`
 		Models        map[string]json.RawMessage `json:"models"`
 		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
 		Search        map[string]json.RawMessage `json:"search"`
@@ -102,11 +104,15 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
 		fields["search.kind"] = "Must be searxng, brave, tavily or null."
 	}
+	// Geocoding goes out to Open-Meteo, so only once everything else is valid.
+	if in.Weather != nil && len(fields) == 0 {
+		a.weatherLocation(r.Context(), fields, in.Weather, &p)
+	}
 	if len(fields) > 0 {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && !p.PersonalityID.Set && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && !p.PersonalityID.Set && !p.WeatherSet && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
@@ -145,6 +151,34 @@ func personality(fields map[string]string, raw json.RawMessage, p *settings.Patc
 		}
 	}
 	p.PersonalityID = nullable(fields, "personality.customId", in["customId"])
+}
+
+// weatherLocation geocodes the place name with Open-Meteo; null clears the location.
+func (a *server) weatherLocation(ctx context.Context, fields map[string]string, raw json.RawMessage, p *settings.Patch) {
+	f := nullable(fields, "weatherLocation", raw)
+	if fields["weatherLocation"] != "" {
+		return
+	}
+	p.WeatherSet = true
+	if f.Value == nil {
+		return
+	}
+	name := strings.TrimSpace(*f.Value)
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		fields["weatherLocation"] = "Enter a place name of 1 to 100 characters, or null to clear it."
+		return
+	}
+	gctx, cancel := context.WithTimeout(ctx, weather.SaveTimeout)
+	defer cancel()
+	l, err := weather.Geocode(gctx, weather.GeocodingURL, name)
+	switch {
+	case errors.Is(err, weather.ErrUnknownPlace):
+		fields["weatherLocation"] = "No place found with this name. Try the nearest town."
+	case err != nil:
+		fields["weatherLocation"] = "Could not look up the place: " + err.Error()
+	default:
+		p.WeatherLocation = &l
+	}
 }
 
 // testResult is the contract's TestResult.
