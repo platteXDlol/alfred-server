@@ -20,7 +20,7 @@ import (
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
-const ProtocolVersion = "0.7.0"
+const ProtocolVersion = "0.8.0"
 
 // maxBodyBytes caps request bodies; it also keeps huge passwords from tying up argon2.
 const maxBodyBytes = 64 << 10
@@ -92,6 +92,10 @@ func NewHandler(version string, authService *auth.Service, providers *provider.S
 	private("PATCH /api/v1/voices/{id}", a.updateVoice)
 	private("DELETE /api/v1/voices/{id}", a.deleteVoice)
 	private("GET /api/v1/voices/{id}/audio", a.voiceAudio)
+	private("GET /api/v1/personalities", a.listPersonalities)
+	private("POST /api/v1/personalities", a.createPersonality)
+	private("PATCH /api/v1/personalities/{id}", a.updatePersonality)
+	private("DELETE /api/v1/personalities/{id}", a.deletePersonality)
 	return mux
 }
 
