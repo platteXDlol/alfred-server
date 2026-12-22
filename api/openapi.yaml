@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.6.0
+  version: 0.7.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -451,6 +451,8 @@ paths:
                 language: null
                 memorySize: small
                 sessionIdleMinutes: 15
+                personality: { preset: butler, customText: "" }
+                weatherLocation: { name: Zürich, country: Switzerland, latitude: 47.36667, longitude: 8.55 }
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -481,6 +483,8 @@ paths:
                 language: de
                 memorySize: medium
                 sessionIdleMinutes: 30
+                personality: { preset: custom, customText: "A cheerful pirate who still answers precisely." }
+                weatherLocation: { name: Berlin, country: Germany, latitude: 52.52437, longitude: 13.41053 }
                 models:
                   speechToText: { providerId: prov_speaches, model: Systran/faster-whisper-small.en }
                   textToSpeech: { providerId: prov_speaches, model: speaches-ai/Kokoro-82M-v1.0-ONNX, voice: bm_george }
@@ -958,7 +962,7 @@ components:
 
     Settings:
       type: object
-      required: [assistantName, formOfAddress, language, memorySize, sessionIdleMinutes, models, homeAssistant, search]
+      required: [assistantName, formOfAddress, language, memorySize, sessionIdleMinutes, personality, weatherLocation, models, homeAssistant, search]
       properties:
         assistantName: { type: string, examples: [Alfred] }
         formOfAddress: { type: string, examples: [Master] }
@@ -985,6 +989,12 @@ components:
           description: >-
             A conversation with a device ends after this many minutes of silence; the next turn starts a new
             one. Within a conversation the full model sees the earlier exchanges.
+        personality: { $ref: "#/components/schemas/Personality" }
+        weatherLocation:
+          oneOf: [{ $ref: "#/components/schemas/WeatherLocation" }, { type: "null" }]
+          description: >-
+            Where the weather is for when Home Assistant does not answer it (Open-Meteo; only the
+            coordinates leave the house). null = not set.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object
@@ -1001,6 +1011,45 @@ components:
               enum: [searxng, brave, tavily, null]
             url: { type: [string, "null"], format: uri }
             hasApiKey: { type: boolean }
+
+    Personality:
+      type: object
+      required: [preset, customText]
+      properties:
+        preset:
+          type: string
+          enum: [butler, friendly, brief, custom]
+          default: butler
+          description: >-
+            Alfred's character: butler (calm, formal, dry wit), friendly (warm, casual), brief (as short
+            as possible) or custom (customText). It only replaces the character description; the rules
+            for spoken answers, tools and the answer language stay.
+        customText:
+          type: string
+          maxLength: 2000
+          examples: ["A cheerful pirate who still answers precisely."]
+          description: Own character description, used when preset is custom; kept when another preset is chosen.
+
+    PersonalityPatch:
+      type: object
+      minProperties: 1
+      properties:
+        preset: { type: string, enum: [butler, friendly, brief, custom] }
+        customText:
+          type: string
+          maxLength: 2000
+          description: >-
+            Absent keeps the stored text. Choosing custom needs a non-empty text (sent or stored),
+            otherwise 400 with a field error at `personality.customText`.
+
+    WeatherLocation:
+      type: object
+      required: [name, country, latitude, longitude]
+      properties:
+        name: { type: string, examples: [Zürich] }
+        country: { type: string, examples: [Switzerland] }
+        latitude: { type: number, minimum: -90, maximum: 90, examples: [47.36667] }
+        longitude: { type: number, minimum: -180, maximum: 180, examples: [8.55] }
 
     ModelSettings:
       type: object
@@ -1045,6 +1094,15 @@ components:
           description: >-
             A conversation with a device ends after this many minutes of silence; the next turn starts a new
             one. Within a conversation the full model sees the earlier exchanges.
+        personality: { $ref: "#/components/schemas/PersonalityPatch" }
+        weatherLocation:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 100
+          examples: [Zürich]
+          description: >-
+            A place name; the server looks it up (Open-Meteo geocoding) and stores the first match.
+            No match = 400 with a field error at `weatherLocation`. null clears the location.
         models: { $ref: "#/components/schemas/ModelSettings" }
         homeAssistant:
           type: object

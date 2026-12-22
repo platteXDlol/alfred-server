@@ -30,8 +30,8 @@ func TestOpenEmptyDataDir(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "alfred.db")); err != nil {
 		t.Fatalf("alfred.db not created: %v", err)
 	}
-	if v := userVersion(t, d); v != 12 {
-		t.Fatalf("user_version = %d, want 12", v)
+	if v := userVersion(t, d); v != 13 {
+		t.Fatalf("user_version = %d, want 13", v)
 	}
 	for _, table := range []string{"person", "room", "device", "owner", "session", "provider", "settings", "model_choice", "memory", "conversation", "exchange"} {
 		if !tableExists(t, d, table) {

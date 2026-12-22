@@ -62,12 +62,14 @@ func (m *Models) slot(r Role) **ModelRef {
 
 // Settings is what the API returns; secrets only appear as Has… flags.
 type Settings struct {
-	AssistantName      string  `json:"assistantName"`
-	FormOfAddress      string  `json:"formOfAddress"`
-	Language           *string `json:"language"`           // ISO 639-1; nil = the user's language
-	MemorySize         string  `json:"memorySize"`         // small, medium or large (limits: package memory)
-	SessionIdleMinutes int     `json:"sessionIdleMinutes"` // a device's conversation ends after this much silence
-	Models             Models  `json:"models"`
+	AssistantName      string           `json:"assistantName"`
+	FormOfAddress      string           `json:"formOfAddress"`
+	Language           *string          `json:"language"`           // ISO 639-1; nil = the user's language
+	MemorySize         string           `json:"memorySize"`         // small, medium or large (limits: package memory)
+	SessionIdleMinutes int              `json:"sessionIdleMinutes"` // a device's conversation ends after this much silence
+	Personality        Personality      `json:"personality"`
+	WeatherLocation    *WeatherLocation `json:"weatherLocation"` // nil = not set (T22 sets it)
+	Models             Models           `json:"models"`
 	HomeAssistant      struct {
 		URL      *string `json:"url"`
 		HasToken bool    `json:"hasToken"`
@@ -78,6 +80,23 @@ type Settings struct {
 		HasAPIKey bool    `json:"hasApiKey"`
 	} `json:"search"`
 }
+
+// Personality is the character of the system prompt (contract: Personality).
+type Personality struct {
+	Preset     string `json:"preset"`     // butler, friendly, brief or custom
+	CustomText string `json:"customText"` // used by custom; kept with the other presets
+}
+
+// WeatherLocation is the geocoded place for the weather (contract: WeatherLocation).
+type WeatherLocation struct {
+	Name      string  `json:"name"`
+	Country   string  `json:"country"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// ErrCustomTextMissing means the custom personality would have no text; nothing was changed.
+var ErrCustomTextMissing = errors.New("the custom personality needs a text")
 
 // Field is a nullable value in a patch: Set=false keeps it, Value=nil clears it.
 type Field struct {
@@ -93,6 +112,8 @@ type Patch struct {
 	Language           Field
 	MemorySize         *string
 	SessionIdleMinutes *int
+	PersonalityPreset  *string
+	PersonalityText    *string
 	Models             map[Role]*ModelRef
 	FastModelAnswers   *bool
 	HAURL              Field
@@ -135,9 +156,9 @@ type querier interface {
 func get(ctx context.Context, q querier) (Settings, error) {
 	var st Settings
 	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size, session_idle_minutes,
-		ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers
+		personality_preset, personality_text, ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers
 		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize, &st.SessionIdleMinutes,
-		&st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers)
+		&st.Personality.Preset, &st.Personality.CustomText, &st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers)
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
@@ -186,6 +207,8 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		language = CASE WHEN ? THEN ? ELSE language END,
 		memory_size = COALESCE(?, memory_size),
 		session_idle_minutes = COALESCE(?, session_idle_minutes),
+		personality_preset = COALESCE(?, personality_preset),
+		personality_text = COALESCE(?, personality_text),
 		fast_model_answers = COALESCE(?, fast_model_answers),
 		ha_url = CASE WHEN ? THEN ? ELSE ha_url END,
 		ha_token_enc = CASE WHEN ? THEN ? ELSE ha_token_enc END,
@@ -193,7 +216,7 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		search_url = CASE WHEN ? THEN ? ELSE search_url END,
 		search_api_key_enc = CASE WHEN ? THEN ? ELSE search_api_key_enc END,
 		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.SessionIdleMinutes, p.FastModelAnswers,
+		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.SessionIdleMinutes, p.PersonalityPreset, p.PersonalityText, p.FastModelAnswers,
 		p.HAURL.Set, p.HAURL.Value,
 		p.HAToken.Set, haToken,
 		p.SearchKind.Set, p.SearchKind.Value,
@@ -204,6 +227,10 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 	st, err := get(ctx, tx)
 	if err != nil {
 		return Settings{}, err
+	}
+	// Checked after the update: the text may come from the patch or be the stored one.
+	if st.Personality.Preset == "custom" && strings.TrimSpace(st.Personality.CustomText) == "" {
+		return Settings{}, ErrCustomTextMissing
 	}
 	return st, tx.Commit()
 }

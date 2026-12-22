@@ -48,7 +48,7 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small", SessionIdleMinutes: 15}
+	want := Settings{AssistantName: "Alfred", FormOfAddress: "", MemorySize: "small", SessionIdleMinutes: 15, Personality: Personality{Preset: "butler"}}
 	if got != want {
 		t.Fatalf("Get = %+v, want %+v", got, want)
 	}
@@ -218,5 +218,24 @@ func TestSearchConnection(t *testing.T) {
 	}
 	if _, err := s.Search(ctx); !errors.Is(err, ErrSecretUnreadable) {
 		t.Fatalf("err = %v, want ErrSecretUnreadable", err)
+	}
+}
+
+func TestPersonality(t *testing.T) {
+	s, _ := newStore(t)
+	ctx := context.Background()
+	if _, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom")}); !errors.Is(err, ErrCustomTextMissing) {
+		t.Fatalf("custom without text: err = %v", err)
+	}
+	got, err := s.Update(ctx, Patch{PersonalityPreset: ptr("custom"), PersonalityText: ptr("A pirate.")})
+	if err != nil || got.Personality != (Personality{Preset: "custom", CustomText: "A pirate."}) {
+		t.Fatalf("custom = %+v, %v", got.Personality, err)
+	}
+	if _, err := s.Update(ctx, Patch{PersonalityText: ptr("")}); !errors.Is(err, ErrCustomTextMissing) {
+		t.Fatalf("clearing the text of custom: err = %v", err)
+	}
+	got, err = s.Update(ctx, Patch{PersonalityPreset: ptr("friendly")})
+	if err != nil || got.Personality != (Personality{Preset: "friendly", CustomText: "A pirate."}) {
+		t.Fatalf("friendly keeps the text: %+v, %v", got.Personality, err)
 	}
 }

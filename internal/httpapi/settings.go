@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -38,6 +39,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		Language      json.RawMessage            `json:"language"`
 		MemorySize    json.RawMessage            `json:"memorySize"`
 		SessionIdle   json.RawMessage            `json:"sessionIdleMinutes"`
+		Personality   json.RawMessage            `json:"personality"`
 		Models        map[string]json.RawMessage `json:"models"`
 		HomeAssistant map[string]json.RawMessage `json:"homeAssistant"`
 		Search        map[string]json.RawMessage `json:"search"`
@@ -94,6 +96,9 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			fields["sessionIdleMinutes"] = "Must be a whole number of minutes from 1 to 120."
 		}
 	}
+	if in.Personality != nil {
+		personality(fields, in.Personality, &p)
+	}
 	if k := p.SearchKind.Value; k != nil && *k != "searxng" && *k != "brave" && *k != "tavily" {
 		fields["search.kind"] = "Must be searxng, brave, tavily or null."
 	}
@@ -101,13 +106,17 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && p.PersonalityText == nil && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return
 	}
 	st, err := a.settings.Update(r.Context(), p)
 	// A provider deleted between the check above and the update.
+	if errors.Is(err, settings.ErrCustomTextMissing) {
+		writeFieldErrors(w, map[string]string{"personality.customText": "Write a character description for the custom personality."})
+		return
+	}
 	if unknown, ok := errors.AsType[*settings.UnknownProviderError](err); ok {
 		for _, role := range unknown.Roles {
 			fields["models."+string(role)] = "No such provider."
@@ -120,6 +129,35 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// personality reads the PersonalityPatch; whether custom has a text is checked by the store.
+func personality(fields map[string]string, raw json.RawMessage, p *settings.Patch) {
+	var in map[string]json.RawMessage
+	if json.Unmarshal(raw, &in) != nil || len(in) == 0 {
+		fields["personality"] = "Must be an object with preset and/or customText."
+		return
+	}
+	if raw, ok := in["preset"]; ok {
+		if json.Unmarshal(raw, &p.PersonalityPreset) != nil || p.PersonalityPreset == nil ||
+			!slices.Contains([]string{"butler", "friendly", "brief", "custom"}, *p.PersonalityPreset) {
+			fields["personality.preset"] = "Must be butler, friendly, brief or custom."
+		}
+	}
+	if raw, ok := in["customText"]; ok {
+		if json.Unmarshal(raw, &p.PersonalityText) != nil || p.PersonalityText == nil {
+			fields["personality.customText"] = "Must be a string."
+			return
+		}
+		p.PersonalityText = new(strings.TrimSpace(*p.PersonalityText))
+		if utf8.RuneCountInString(*p.PersonalityText) > 2000 {
+			fields["personality.customText"] = "Must be at most 2000 characters."
+		}
+	}
+	if fields["personality.customText"] == "" && p.PersonalityPreset != nil && *p.PersonalityPreset == "custom" &&
+		p.PersonalityText != nil && *p.PersonalityText == "" {
+		fields["personality.customText"] = "Write a character description for the custom personality."
+	}
 }
 
 // testResult is the contract's TestResult.
