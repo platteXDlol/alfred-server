@@ -85,7 +85,8 @@ the Talk page cannot record. Either:
 ## Next steps
 
 - **Settings → Home Assistant**: address and a long-lived access token, so Alfred can switch lights
-  and more.
+  and more. For the shopping list, expose the to-do list to Assist in Home Assistant
+  (Settings → Voice assistants → Expose).
 - **Settings → Web search**: SearXNG, Brave or Tavily for questions about current events.
 - **Settings → Assistant → Weather location**: a town name for weather questions. If Home Assistant
   has a weather entity, it answers first; otherwise Alfred asks Open-Meteo (free, no key). Only the

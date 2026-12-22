@@ -29,14 +29,14 @@ var webSearchTool = llm.Tool{
 	Schema:      json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"Search terms"}},"required":["query"]}`),
 }
 
-// fullAnswer streams the full model's answer. Round 1 offers memory, session_search and,
-// when set up, web_search. If the model calls tools, the server runs them (a filler first when it
+// fullAnswer streams the full model's answer. Round 1 offers memory, session_search, weather,
+// todo_list and, when set up, web_search. If the model calls tools, the server runs them (a filler first when it
 // searches) and round 2 answers with the results and no tools: memory is only written
-// before any web page was read, so nothing on a page can act or reach the memory.
+// and lists only changed before any web page was read, so nothing on a page can act or reach them.
 func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(string) error) error {
 	system := m.system + m.memory + m.earlier
 	msgs := append(m.history[:len(m.history):len(m.history)], llm.Message{Role: "user", Content: user})
-	tools := []llm.Tool{memoryTool, sessionSearchTool, weatherTool}
+	tools := []llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
 	}
@@ -62,6 +62,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			m.sessionSearch(ctx, user, c.Args, &b)
 		case c.Name == weatherTool.Name:
 			m.weather(ctx, &b)
+		case c.Name == todoTool.Name:
+			m.todo(ctx, c.Args, &b)
 		case c.Name == memoryTool.Name:
 			fmt.Fprintf(&b, "\nYou used the memory tool: %s\n", editMemory(ctx, m.mem, c.Args))
 		case c.Name == webSearchTool.Name && m.search.Kind != "" && !searched:

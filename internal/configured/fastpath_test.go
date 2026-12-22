@@ -88,6 +88,8 @@ type world struct {
 	llmMemory   string               // the full model calls memory with these JSON arguments
 	llmRecall   string               // the full model calls session_search with this query
 	llmWeather  bool                 // the full model calls weather
+	llmTodo     string               // the full model calls todo_list with these JSON arguments
+	ha          *mcp.Server          // the fake Home Assistant, to add tools
 	meteoStatus int                  // Open-Meteo forecast answer status (0 = 200)
 	meteoCalls  int                  // forecast requests Open-Meteo received
 	llmSystem   string               // system prompt of the last full-model request
@@ -112,6 +114,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			w.haCalls = append(w.haCalls, req.Params.Name+" "+string(req.Params.Arguments))
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"success":true}`}}}, nil
 		})
+	w.ha = ha
 	haMCP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return ha }, nil)
 	w.srv = httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -187,7 +190,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather) {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
@@ -197,6 +200,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmRecall != "" {
 					calls = append(calls, `{"index":2,"function":{"name":"session_search","arguments":`+strconv.Quote(`{"query":"`+w.llmRecall+`"}`)+`}}`)
+				}
+				if w.llmTodo != "" {
+					calls = append(calls, `{"index":4,"function":{"name":"todo_list","arguments":`+strconv.Quote(w.llmTodo)+`}}`)
 				}
 				if w.llmWeather {
 					calls = append(calls, `{"index":3,"function":{"name":"weather","arguments":"{}"}}`)

@@ -264,7 +264,9 @@ Deps: P15, T12.
 **T23 Shopping list via Home Assistant** – `feat/shopping-list`
 First check which to-do tools the real HA MCP server offers (adding via `HassListAddItem` is expected).
 Add what is missing as full-model tools through HA: list the items of a to-do list, mark one done/remove.
-List name from the request, default HA's "Shopping List". No own list in Alfred.
+List name from the request, default HA's "Shopping list". No own list in Alfred.
+Checked (HA 2026.12.3): HA's Assist API offers read, add, complete and remove, so Alfred adds one
+`todo_list` tool for the full model that uses them; only reading is not covered by HA's intents.
 - Given a fake HA with a to-do list, when "Put milk on the shopping list", then HA receives the add call (fast path) and Alfred confirms.
 - Given items in the list, when "What is on my shopping list?", then Alfred names them (full model, HA read).
 - Given HA is not set up, when asking for the list, then Alfred says the shopping list needs Home Assistant.
