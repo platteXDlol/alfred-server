@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -157,5 +158,33 @@ func TestCheckBaseURL(t *testing.T) {
 		if CheckBaseURL(bad) == "" {
 			t.Errorf("CheckBaseURL(%q) accepted", bad)
 		}
+	}
+}
+
+// Providers created within the same millisecond keep their creation order (not the random id order).
+func TestListKeepsCreationOrderWithinOneMillisecond(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	var want []string
+	for i := range 20 {
+		p, err := s.Create(ctx, Input{Name: fmt.Sprintf("P%02d", i), Kind: OpenAI, BaseURL: "http://ollama:11434/v1", APIKey: ptr("")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, p.ID)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE provider SET created_at = '2026-12-21T12:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range list {
+		got = append(got, p.ID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("order = %v, want creation order %v", got, want)
 	}
 }

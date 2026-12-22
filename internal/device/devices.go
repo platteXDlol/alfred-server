@@ -60,7 +60,7 @@ func scanDevice(row interface{ Scan(...any) error }) (Device, error) {
 
 // Devices returns all paired devices ordered by pairing time.
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+deviceColumns+" FROM device ORDER BY created_at, id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+deviceColumns+" FROM device ORDER BY created_at, rowid") // rowid: insertion order; ids are random
 	if err != nil {
 		return nil, err
 	}

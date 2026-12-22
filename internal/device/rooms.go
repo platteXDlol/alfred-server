@@ -14,7 +14,7 @@ type Room struct {
 
 // Rooms returns all rooms ordered by creation.
 func (s *Store) Rooms(ctx context.Context) ([]Room, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, name FROM room ORDER BY created_at, id")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name FROM room ORDER BY created_at, rowid") // rowid: insertion order; ids are random
 	if err != nil {
 		return nil, err
 	}

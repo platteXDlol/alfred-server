@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -203,5 +204,30 @@ func TestDeviceByTokenAndSeen(t *testing.T) {
 	}
 	if _, err := s.DeviceByToken(ctx, token); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoked token: err = %v", err)
+	}
+}
+
+// Devices paired within the same millisecond keep their pairing order (not the random id order).
+func TestDevicesKeepPairingOrderWithinOneMillisecond(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	var want []string
+	for range 20 {
+		d, _ := pair(t, s, s.NewPairingCode().Code)
+		want = append(want, d.ID)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE device SET created_at = '2026-12-21T12:00:00.000Z'"); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Devices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range list {
+		got = append(got, d.ID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("order = %v, want pairing order %v", got, want)
 	}
 }
