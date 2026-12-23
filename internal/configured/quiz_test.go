@@ -53,6 +53,10 @@ func TestQuizStarts(t *testing.T) {
 	if !strings.Contains(answer, `"Fisch"`) || strings.Contains(answer, `"fish"`) || !strings.Contains(answer, "Spanish") {
 		t.Errorf("answer request should ask Fisch without its answer: %s", answer)
 	}
+	// T27: "do not say it" made the model hide the card itself, so the user never heard the question.
+	if !strings.Contains(answer, "Read this card to the user") || strings.Contains(answer, "do not say it") {
+		t.Errorf("answer request must tell the model to read the card aloud: %s", answer)
+	}
 	if st := w.quiz.Current(testDevice, time.Hour); st == nil || st.Front != "Fisch" {
 		t.Fatalf("running quiz = %+v", st)
 	}
@@ -78,7 +82,8 @@ func TestQuizAnswerIsGraded(t *testing.T) {
 			t.Errorf("system prompt lacks %q", want)
 		}
 	}
-	if answer := w.llmRequests[1]; !strings.Contains(answer, `right answer was "fish"`) || !strings.Contains(answer, `"Hund"`) {
+	if answer := w.llmRequests[1]; !strings.Contains(answer, `right answer was "fish"`) || !strings.Contains(answer, `"Hund"`) ||
+		!strings.Contains(answer, "Read this card to the user") {
 		t.Errorf("answer request = %s", answer)
 	}
 	cards, _ := w.cards.Cards(context.Background(), deck)

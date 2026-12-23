@@ -51,8 +51,9 @@ func (m *Models) quizTools() []llm.Tool {
 	}
 }
 
-func askNext(st *flashcards.Status) string {
-	return fmt.Sprintf("Next card (%d of %d): %q. Ask the user for its answer; do not say it.", st.Number, st.Total, st.Front)
+// askCard names what to say and what not: "do not say it" alone made the model hide the card (T27).
+func askCard(st *flashcards.Status) string {
+	return fmt.Sprintf("Card %d of %d: %q. Read this card to the user and ask for its answer; never say the answer.", st.Number, st.Total, st.Front)
 }
 
 // quizCall runs a quiz tool and writes the result for the answer to b.
@@ -74,7 +75,7 @@ func (m *Models) quizCall(ctx context.Context, c llm.ToolCall, b *strings.Builde
 		case err != nil:
 			fmt.Fprintf(b, "the quiz could not start (%s). Tell the user briefly.\n", err)
 		default:
-			fmt.Fprintf(b, "the quiz on deck %q started with %d cards. First card: %q. Ask the user for its answer; do not say it.\n", st.Deck, st.Total, st.Front)
+			fmt.Fprintf(b, "the quiz on deck %q started with %d cards. %s\n", st.Deck, st.Total, askCard(&st))
 		}
 	case quizGradeTool.Name:
 		res, err := m.quiz.Grade(ctx, m.deviceID, flashcards.Rating(args.Rating), m.idle)
@@ -88,7 +89,7 @@ func (m *Models) quizCall(ctx context.Context, c llm.ToolCall, b *strings.Builde
 				"Tell the user whether the answer was right, then that the quiz is over.\n", args.Rating, res.Back, res.Asked, res.Right)
 		default:
 			fmt.Fprintf(b, "graded %s; the right answer was %q. Tell the user briefly whether the answer was right (say the right answer if not). %s\n",
-				args.Rating, res.Back, askNext(res.Next))
+				args.Rating, res.Back, askCard(res.Next))
 		}
 	case quizStopTool.Name:
 		if asked, _, ok := m.quiz.Stop(m.deviceID); ok {
