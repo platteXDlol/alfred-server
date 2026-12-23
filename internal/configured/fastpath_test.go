@@ -71,12 +71,12 @@ type world struct {
 	haLanguage string // language of the last /api/conversation/process request
 	llmCalls   int
 
-	mcpFail   string   // "tools/list" or "tools/call": HA answers 500 to it
-	haCalls   []string // tool calls HA received
-	fastReply string   // the fast model's answer to its tool request (OpenAI JSON)
-	fastCalls []string // "tools" or the prompt of the streamed second call
-	fastSecond string  // SSE body of the streamed second call ("" = "The lamp is off.")
-	fastSecondTools int // tools offered in the streamed second call
+	mcpFail         string   // "tools/list" or "tools/call": HA answers 500 to it
+	haCalls         []string // tool calls HA received
+	fastReply       string   // the fast model's answer to its tool request (OpenAI JSON)
+	fastCalls       []string // "tools" or the prompt of the streamed second call
+	fastSecond      string   // SSE body of the streamed second call ("" = "The lamp is off.")
+	fastSecondTools int      // tools offered in the streamed second call
 
 	search      settings.SearchConnection // empty = web search not set up
 	llmSearch   string                    // the full model calls web_search with this query
