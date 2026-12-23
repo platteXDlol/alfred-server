@@ -92,6 +92,7 @@ type world struct {
 	llmWeather  bool                 // the full model calls weather
 	llmTodo     string               // the full model calls todo_list with these JSON arguments
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
+	llmToolText string               // the full model says this before its tool calls
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
 	ha          *mcp.Server // the fake Home Assistant, to add tools
@@ -215,6 +216,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmWeather {
 					calls = append(calls, `{"index":3,"function":{"name":"weather","arguments":"{}"}}`)
+				}
+				if w.llmToolText != "" {
+					_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"content":` + strconv.Quote(w.llmToolText) + `}}]}` + "\n\n"))
 				}
 				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[` + strings.Join(calls, ",") + `]}}]}` + "\n\ndata: [DONE]\n\n"))
 				return
