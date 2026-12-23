@@ -228,7 +228,8 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
 // The fast model does not know the conversation, so it only gets its first sentence (T37).
-// Several items for a list go straight to the full model, which adds them one by one (T42).
+// Several items for a list go straight to the full model, which adds them one by one (T42). The
+// fast model gets no sentences about lists: it has one step and cannot read a list first (T44).
 // Questions skip fast path 2, so a small model cannot change something at home by mistake (T36).
 // During a flashcard quiz the full model judges every answer, so the fast paths are skipped.
 func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
@@ -246,7 +247,7 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 			slog.Warn("Home Assistant fast path skipped", "err", err)
 		}
 		starts := len(m.history) == 0 && m.earlier == ""
-		if m.fastModel != "" && (m.llmModel == "" || starts && !isQuestion(user, m.name)) {
+		if m.fastModel != "" && (m.llmModel == "" || starts && !listWord.MatchString(user) && !isQuestion(user, m.name)) {
 			if handled, err := m.fastPath(ctx, user, onDelta); handled || err != nil {
 				return turn.PathFastModel, err
 			}

@@ -2,6 +2,7 @@ package configured
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/platteXDlol/alfred-server/internal/turn"
@@ -52,5 +53,30 @@ func TestSeveralListItemsAreSeparate(t *testing.T) {
 	}
 	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathHomeAssistant {
 		t.Fatalf("without a full model: path %s, err %v", s.path, err)
+	}
+}
+
+// T44: "Take everything off the list except the milk" needs reading first. The fast model has one
+// step and removed the milk, so sentences about lists that HA does not know go to the full model.
+func TestListsSkipTheFastModel(t *testing.T) {
+	w, m := fastSetup(t, fastTurnOff, false)
+	w.heard = "Take everything off my shopping list except the milk"
+	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathFullModel || len(w.fastCalls) != 0 || len(w.haTexts) != 1 {
+		t.Fatalf("path %s, fast calls %q, HA heard %q, err %v", s.path, w.fastCalls, w.haTexts, err)
+	}
+}
+
+// The full model may also try to add several items in one Home Assistant sentence. It is told to
+// use the list tool, and can do that in the next step.
+func TestSeveralItemsInOneCommandAreRefused(t *testing.T) {
+	w := newWorld(t, haDone)
+	w.haReplies = map[string]string{"And eggs too": haNoHit}
+	addTodoTools(w, "todo__", "Shopping list")
+	w.heard = "And eggs too"
+	loopTurn(t, w,
+		call("home_assistant", `{"request":"Add eggs and butter to the shopping list"}`),
+		call("todo_list", `{"action":"add","items":["eggs","butter"]}`))
+	if len(w.haTexts) != 1 || len(w.haCalls) != 2 || !strings.Contains(w.llmRequests[1], "Use todo_list") {
+		t.Fatalf("HA heard %q, HA calls %q, requests %q", w.haTexts, w.haCalls, w.llmRequests)
 	}
 }

@@ -20,11 +20,11 @@ func (m *Models) homeAssistantTool() llm.Tool {
 	code := cmp.Or(m.language, "en")
 	return llm.Tool{
 		Name: homeAssistantName,
-		Description: "Do something at the user's home through Home Assistant: switch or dim devices, control music, add to lists. " +
+		Description: "Do something at the user's home through Home Assistant: switch or dim devices, control music. For shopping and to-do lists use todo_list. " +
 			"Also for follow-ups such as \"and the bedroom too\": write the complete command. One command per call. " +
 			"Only when the user asks for it; not for questions.",
 		Schema: json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{"request":{"type":"string",
-			"description":"One short, complete command in the language %s, e.g. (in English) \"Turn on the kitchen light\" or \"Add eggs to the shopping list\""}},"required":["request"]}`,
+			"description":"One short, complete command in the language %s, e.g. (in English) \"Turn on the kitchen light\""}},"required":["request"]}`,
 			cmp.Or(languageNames[code], code))),
 	}
 }
@@ -39,6 +39,10 @@ func (m *Models) commandHome(ctx context.Context, raw json.RawMessage, b *string
 	fmt.Fprintf(b, "\nYou asked Home Assistant: %q\n", request)
 	if request == "" {
 		b.WriteString("Error: no command given, nothing was done. Tell the user.\n")
+		return false, false
+	}
+	if severalListItems(request) {
+		b.WriteString("Nothing was done: Home Assistant would make one entry out of this. Use todo_list with one name per item.\n")
 		return false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
