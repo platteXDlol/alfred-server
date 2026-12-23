@@ -235,3 +235,22 @@ func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
 		t.Errorf("fallback request = %v", req)
 	}
 }
+
+// T31: the full model answers at once unless thinking is switched on in the settings.
+func TestFullModelThinking(t *testing.T) {
+	for _, thinking := range []bool{false, true} {
+		w := newWorld(t, haNoHit)
+		s := complete()
+		s.Models.FullModelThinking = thinking
+		m, err := w.load(t, s, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := runTurn(t, m); err != nil {
+			t.Fatal(err)
+		}
+		if w.llmNoThink == thinking {
+			t.Errorf("fullModelThinking %v: request switched thinking off = %v", thinking, w.llmNoThink)
+		}
+	}
+}

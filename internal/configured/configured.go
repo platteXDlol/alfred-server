@@ -123,6 +123,7 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 		}
 		*job.conn, *job.model = c, job.ref.Model
 	}
+	m.llm.NoThinking = !s.Models.FullModelThinking
 	m.voice = s.Models.TextToSpeech.Voice
 	if id := s.Models.TextToSpeech.CustomVoiceID; id != "" {
 		m.clone = loadClone(ctx, vs, id)

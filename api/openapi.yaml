@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.9.0
+  version: 0.10.0
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -463,6 +463,7 @@ paths:
                   fastModel: { providerId: prov_ollama, model: "llama3.2:3b", contextTokens: 4096 }
                   fastModelAnswers: true
                   fullModel: { providerId: prov_anthropic, model: claude-sonnet-4-5 }
+                  fullModelThinking: false
                 homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
                 search: { kind: searxng, url: "http://searxng:8080", hasApiKey: false }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -495,6 +496,7 @@ paths:
                   fastModel: { providerId: prov_ollama, model: "llama3.2:3b" }
                   fastModelAnswers: false
                   fullModel: null
+                  fullModelThinking: false
                 homeAssistant: { url: "http://homeassistant.local:8123", hasToken: true }
                 search: { kind: null, url: null, hasApiKey: false }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -1426,6 +1428,13 @@ components:
             When the fast model replies with plain text instead of calling a tool: true = speak it
             (quick small talk), false = hand the text to the full model (safer with weak small models).
         fullModel: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }], description: LLM for questions and conversation }
+        fullModelThinking:
+          type: boolean
+          default: false
+          description: >-
+            Whether a reasoning model may think before it answers: false = answer at once (faster),
+            true = think first (slower, better for hard questions). No effect on models without
+            a thinking switch.
 
     SettingsPatch:
       type: object

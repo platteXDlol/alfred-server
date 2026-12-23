@@ -56,11 +56,7 @@ func StreamTools(ctx context.Context, c provider.Conn, model, system string, mes
 		}
 		body["messages"] = all
 	}
-	b, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	res, err := c.Do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(b))
+	res, err := post(ctx, c, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +91,29 @@ func StreamTools(ctx context.Context, c provider.Conn, model, system string, mes
 		return nil, err
 	}
 	return nil, errEndedEarly
+}
+
+// post sends body, with thinking switched off when c asks for it. The switch is the one of
+// llama.cpp, vLLM and SGLang; Anthropic models only think when a request asks for it.
+// shortcut: a server that rejects the switch costs one extra request per call; remember it
+// per provider if that turns out to be slow.
+func post(ctx context.Context, c provider.Conn, path string, body map[string]any) (*http.Response, error) {
+	noThinking := c.NoThinking && c.Kind != provider.Anthropic
+	if noThinking {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.Do(ctx, http.MethodPost, path, "application/json", bytes.NewReader(b))
+	if se, ok := errors.AsType[*provider.StatusError](err); ok && noThinking &&
+		(se.Code == http.StatusBadRequest || se.Code == http.StatusUnprocessableEntity) {
+		delete(body, "chat_template_kwargs")
+		c.NoThinking = false
+		return post(ctx, c, path, body)
+	}
+	return res, err
 }
 
 // calls collects tool calls whose arguments arrive in pieces, keyed by the provider's index.
