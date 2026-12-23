@@ -43,11 +43,12 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
 	}
-	said := false
+	var spoken strings.Builder // round 1 text: round 2 must not repeat it (T28)
 	calls, err := llm.StreamTools(ctx, m.llm, m.llmModel, system, msgs, tools, func(d string) error {
-		said = said || strings.TrimSpace(d) != ""
+		spoken.WriteString(d)
 		return onDelta(d)
 	})
+	said := strings.TrimSpace(spoken.String()) != ""
 	if se, ok := errors.AsType[*provider.StatusError](err); ok && !said &&
 		(se.Code == http.StatusBadRequest || se.Code == http.StatusUnprocessableEntity) {
 		slog.Warn("full model rejected tools; answering without memory edits and search", "err", err)
@@ -74,6 +75,14 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 		case c.Name == webSearchTool.Name && m.search.Kind != "" && !searched:
 			searched = true
 			if err := m.webSearch(ctx, user, c.Args, said, onDelta, &b); err != nil {
+				return err
+			}
+		}
+	}
+	if said {
+		fmt.Fprintf(&b, "\nYou already said: %q. Continue from there; do not repeat it.", strings.TrimSpace(spoken.String()))
+		if t := spoken.String(); !strings.ContainsAny(t[len(t)-1:], " \n") {
+			if err := onDelta(" "); err != nil {
 				return err
 			}
 		}

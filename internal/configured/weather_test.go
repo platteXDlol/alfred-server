@@ -71,3 +71,18 @@ func TestHomeAssistantAnswersTheWeather(t *testing.T) {
 		t.Fatalf("path %s, Open-Meteo calls %d, model requests %d", s.path, w.meteoCalls, len(w.llmRequests))
 	}
 }
+
+// T28: text the model speaks before a tool call is not repeated: the answer round knows what was
+// said, and the two parts are spoken with a space between them.
+func TestToolCallTextIsNotRepeated(t *testing.T) {
+	w := newWorld(t, haNoHit)
+	w.llmToolText = "Let me check."
+	s := weatherTurn(t, w, zurich, "")
+	if got := s.text.String(); got != "Let me check. From the model." {
+		t.Errorf("spoken %q", got)
+	}
+	if len(w.llmRequests) != 2 || !strings.Contains(w.llmRequests[1], `You already said: "Let me check."`) ||
+		!strings.Contains(w.llmRequests[1], "do not repeat") {
+		t.Fatalf("requests %q", w.llmRequests)
+	}
+}
