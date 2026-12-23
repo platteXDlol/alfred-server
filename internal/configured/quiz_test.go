@@ -75,8 +75,8 @@ func TestQuizAnswerIsGraded(t *testing.T) {
 	if w.haLanguage != "" {
 		t.Error("Home Assistant was asked during the quiz")
 	}
-	if !strings.HasPrefix(w.llmRequests[0], "tools 7: ") {
-		t.Errorf("first request = %q; want quiz_grade and quiz_stop offered too", w.llmRequests[0])
+	if !strings.HasPrefix(w.llmRequests[0], "tools 8: ") {
+		t.Errorf("first request = %q; want quiz_grade, quiz_stop and home_state offered too", w.llmRequests[0])
 	}
 	for _, want := range []string{`"Fisch"`, `"fish"`, "quiz_grade", "leniently"} {
 		if !strings.Contains(w.llmSystem, want) {

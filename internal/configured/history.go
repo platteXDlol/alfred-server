@@ -113,7 +113,7 @@ func compact(es []conversations.Exchange, system string, contextTokens int) (tai
 const maxToolResult = 500 // characters
 
 // used notes a tool of this turn for the history of the next ones. result "" = do not keep it:
-// text from the web or from old conversations must never reach a request with tools (T14).
+// text from the web, from old conversations or from devices must never reach a request with tools (T14).
 func (m *Models) used(name, args, result string) {
 	if result == "" {
 		result = "Done. The answer contains the result."

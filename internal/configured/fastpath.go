@@ -122,8 +122,7 @@ func (m *Models) haCall(ctx context.Context, calls []llm.ToolCall) (results stri
 		if err != nil {
 			return "", false, err
 		}
-		// Newer HA versions prefix the name with "homeassistant__".
-		nothing = nothing && strings.HasSuffix(c.Name, "GetLiveContext") && strings.HasPrefix(res, "Error: ")
+		nothing = nothing && strings.HasSuffix(c.Name, liveContext) && strings.HasPrefix(res, "Error: ")
 		fmt.Fprintf(&out, "- %s %s → %s\n", c.Name, c.Args, res)
 	}
 	return out.String(), nothing, nil
