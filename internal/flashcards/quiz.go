@@ -22,7 +22,9 @@ var (
 	ErrNoQuiz = errors.New("no quiz is running")
 	// ErrNoDecks means there is no deck at all.
 	ErrNoDecks = errors.New("no decks")
-	// ErrNothingToStudy means the deck has no due and no new cards.
+	// ErrNothingDue means all cards of the deck are due later; Practise asks them anyway.
+	ErrNothingDue = errors.New("nothing due")
+	// ErrNothingToStudy means the deck has no cards.
 	ErrNothingToStudy = errors.New("nothing to study")
 )
 
@@ -38,6 +40,8 @@ type Status struct {
 	Back   string
 	Number int // 1-based position in the quiz
 	Total  int // cards in the quiz, including wrong ones that come back
+
+	Practice bool // the grades do not change the schedule
 }
 
 // Result is a graded card.
@@ -50,6 +54,7 @@ type Result struct {
 // quiz is one device's running quiz.
 type quiz struct {
 	deck     string
+	practice bool
 	queue    []string // card ids; queue[pos] is asked now
 	pos      int
 	asks     map[string]int
@@ -85,7 +90,7 @@ func (q *Quizzes) running(device string, idle time.Duration) *quiz {
 }
 
 func (z *quiz) status() *Status {
-	return &Status{Deck: z.deck, Front: z.current.Front, Back: z.current.Back, Number: z.pos + 1, Total: len(z.queue)}
+	return &Status{Deck: z.deck, Front: z.current.Front, Back: z.current.Back, Number: z.pos + 1, Total: len(z.queue), Practice: z.practice}
 }
 
 // Current returns the card the device's quiz asks now, or nil.
@@ -101,6 +106,16 @@ func (q *Quizzes) Current(device string, idle time.Duration) *Status {
 // Start begins a quiz on the deck named deckName (ignoring case and words like "the" and "deck"; a part of
 // the name is enough when it fits one deck), replacing the device's running quiz.
 func (q *Quizzes) Start(ctx context.Context, device, deckName string, idle time.Duration) (Status, error) {
+	return q.start(ctx, device, deckName, false)
+}
+
+// Practise is Start that also works when nothing is due: it then asks the cards that are due next,
+// without changing their schedule. With due cards it is a normal quiz, so no progress is lost.
+func (q *Quizzes) Practise(ctx context.Context, device, deckName string, idle time.Duration) (Status, error) {
+	return q.start(ctx, device, deckName, true)
+}
+
+func (q *Quizzes) start(ctx context.Context, device, deckName string, practise bool) (Status, error) {
 	decks, err := q.store.Decks(ctx)
 	if err != nil {
 		return Status{}, err
@@ -109,24 +124,20 @@ func (q *Quizzes) Start(ctx context.Context, device, deckName string, idle time.
 	if err != nil {
 		return Status{}, err
 	}
-	rows, err := q.store.db.QueryContext(ctx, `SELECT id FROM card WHERE deck_id = ? AND (due IS NULL OR due <= ?)
-		ORDER BY due IS NULL, due, created_at, rowid LIMIT ?`, d.ID, q.store.today(), MaxQuiz)
+	ids, err := q.cardIDs(ctx, d.ID, q.store.today())
 	if err != nil {
 		return Status{}, err
 	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
+	z := &quiz{deck: d.Name, queue: ids, pos: -1, asks: map[string]int{}}
+	if len(ids) == 0 {
+		if z.queue, err = q.cardIDs(ctx, d.ID, "9999-12-31"); err != nil {
 			return Status{}, err
 		}
-		ids = append(ids, id)
+		if len(z.queue) > 0 && !practise {
+			return Status{}, ErrNothingDue
+		}
+		z.practice = true
 	}
-	if err := rows.Close(); err != nil {
-		return Status{}, err
-	}
-	z := &quiz{deck: d.Name, queue: ids, pos: -1, asks: map[string]int{}}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	delete(q.byDevice, device)
@@ -138,6 +149,25 @@ func (q *Quizzes) Start(ctx context.Context, device, deckName string, idle time.
 	}
 	q.byDevice[device] = z
 	return *z.status(), nil
+}
+
+// cardIDs lists up to MaxQuiz cards due until the date: the soonest first, then the new ones.
+func (q *Quizzes) cardIDs(ctx context.Context, deck, until string) ([]string, error) {
+	rows, err := q.store.db.QueryContext(ctx, `SELECT id FROM card WHERE deck_id = ? AND (due IS NULL OR due <= ?)
+		ORDER BY due IS NULL, due, created_at, rowid LIMIT ?`, deck, until, MaxQuiz)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // advance moves to the next card that still exists (one may be deleted meanwhile); none left
@@ -161,7 +191,7 @@ func (q *Quizzes) advance(ctx context.Context, z *quiz) error {
 }
 
 // Grade rates the current card, saves its SM-2 state and moves on. A wrong card comes back at the
-// end of the quiz (at most maxAsks times) and is due tomorrow either way.
+// end of the quiz (at most maxAsks times) and is due tomorrow either way. Practice saves nothing.
 func (q *Quizzes) Grade(ctx context.Context, device string, r Rating, idle time.Duration) (Result, error) {
 	if _, ok := quality[r]; !ok {
 		return Result{}, errors.New("rating must be again, hard, good or easy")
@@ -178,7 +208,7 @@ func (q *Quizzes) Grade(ctx context.Context, device string, r Rating, idle time.
 	if err != nil && !errors.Is(err, sql.ErrNoRows) { // a card deleted meanwhile is just skipped
 		return Result{}, err
 	}
-	if err == nil {
+	if err == nil && !z.practice {
 		st = review(st, r)
 		due := q.now().AddDate(0, 0, st.interval).Format(time.DateOnly)
 		if _, err := q.store.db.ExecContext(ctx, "UPDATE card SET repetitions = ?, interval_days = ?, ease = ?, due = ? WHERE id = ?",

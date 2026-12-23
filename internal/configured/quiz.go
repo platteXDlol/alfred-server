@@ -15,7 +15,7 @@ var (
 	quizStartTool = llm.Tool{
 		Name:        "quiz_start",
 		Description: "Start a flashcard quiz on one of the user's decks (\"Quiz me on Spanish\").",
-		Schema:      json.RawMessage(`{"type":"object","properties":{"deck":{"type":"string","description":"Name of the deck"}},"required":["deck"]}`),
+		Schema:      json.RawMessage(`{"type":"object","properties":{"deck":{"type":"string","description":"Name of the deck"},"practise":{"type":"boolean","description":"true only after the user agreed to practise cards that are not due yet"}},"required":["deck"]}`),
 	}
 	quizGradeTool = llm.Tool{
 		Name:        "quiz_grade",
@@ -59,11 +59,18 @@ func askCard(st *flashcards.Status) string {
 // quizCall runs a quiz tool and writes the result for the answer to b.
 func (m *Models) quizCall(ctx context.Context, c llm.ToolCall, b *strings.Builder) {
 	b.WriteString("\nYou used " + c.Name + ": ")
-	var args struct{ Deck, Rating string }
+	var args struct {
+		Deck, Rating string
+		Practise     bool
+	}
 	_ = json.Unmarshal(c.Args, &args) // bad arguments end up as an unknown deck or rating below
 	switch c.Name {
 	case quizStartTool.Name:
-		st, err := m.quiz.Start(ctx, m.deviceID, args.Deck, m.idle)
+		start := m.quiz.Start
+		if args.Practise {
+			start = m.quiz.Practise
+		}
+		st, err := start(ctx, m.deviceID, args.Deck, m.idle)
 		choice, isChoice := errors.AsType[*flashcards.DeckChoiceError](err)
 		switch {
 		case isChoice:
@@ -71,10 +78,16 @@ func (m *Models) quizCall(ctx context.Context, c llm.ToolCall, b *strings.Builde
 		case errors.Is(err, flashcards.ErrNoDecks):
 			b.WriteString("there are no flashcard decks yet. Tell the user to create one on the Flashcards page of the dashboard.\n")
 		case errors.Is(err, flashcards.ErrNothingToStudy):
-			b.WriteString("this deck has no cards due today and no new cards. Tell the user to come back tomorrow or add cards.\n")
+			b.WriteString("this deck has no cards yet. Tell the user to add some on the Flashcards page of the dashboard.\n")
+		case errors.Is(err, flashcards.ErrNothingDue):
+			b.WriteString("the quiz did not start: no card of this deck is due today. Offer to practise anyway, without changing the schedule. " +
+				"If the user agrees, call quiz_start again with practise true.\n")
 		case err != nil:
 			fmt.Fprintf(b, "the quiz could not start (%s). Tell the user briefly.\n", err)
 		default:
+			if st.Practice {
+				b.WriteString("this is practice, the schedule does not change; ")
+			}
 			fmt.Fprintf(b, "the quiz on deck %q started with %d cards. %s\n", st.Deck, st.Total, askCard(&st))
 		}
 	case quizGradeTool.Name:
