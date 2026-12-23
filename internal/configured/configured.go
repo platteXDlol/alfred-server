@@ -256,7 +256,7 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 
 // Speak implements turn.Models.
 func (m *Models) Speak(ctx context.Context, text string) (audio.Format, io.ReadCloser, error) {
-	return speech.Synthesize(ctx, m.tts, m.ttsModel, m.voice, m.clone, text)
+	return speech.Synthesize(ctx, m.tts, m.ttsModel, m.voice, m.clone, spoken(text))
 }
 
 // loadClone reads a custom voice once per turn, not per sentence. A voice that cannot be read
