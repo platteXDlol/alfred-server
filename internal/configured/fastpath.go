@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/platteXDlol/alfred-server/internal/homeassistant"
@@ -59,10 +60,20 @@ func (m *Models) fastPath(ctx context.Context, user string, onDelta func(string)
 		slog.Warn("Home Assistant tool call failed", "err", err)
 		return true, onDelta(unreachable)
 	}
-	// Second call without tools: plain text, so it streams like any answer and needs no
-	// provider-specific tool-result messages.
-	prompt := fmt.Sprintf("The user said: %q\nYou used Home Assistant:\n%s\nTell the user the result in one short sentence.", user, results)
-	return true, llm.Stream(ctx, m.fast, m.fastModel, m.system, []llm.Message{{Role: "user", Content: prompt}}, onDelta)
+	// Second call: the result as plain text, so it streams like any answer and needs no
+	// provider-specific tool-result messages. It may still hand over when HA knew nothing that
+	// answers the request (T29: a weather question read the home's state and found no weather).
+	prompt := fmt.Sprintf("The user said: %q\nYou used Home Assistant:\n%s\nTell the user the result in one short sentence. "+
+		"If this result does not answer what the user asked, call %s instead.", user, results, handOver)
+	said := false
+	calls, err := llm.StreamTools(ctx, m.fast, m.fastModel, m.system, []llm.Message{{Role: "user", Content: prompt}}, []llm.Tool{handOverTool}, func(d string) error {
+		said = said || strings.TrimSpace(d) != ""
+		return onDelta(d)
+	})
+	if err == nil && !said && slices.ContainsFunc(calls, func(c llm.ToolCall) bool { return c.Name == handOver }) {
+		return false, nil // nothing spoken yet, so the full model can answer cleanly
+	}
+	return true, err
 }
 
 func (m *Models) haTools(ctx context.Context) ([]llm.Tool, error) {
