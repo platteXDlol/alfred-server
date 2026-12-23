@@ -2,6 +2,7 @@ package configured
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,34 @@ func TestQuizProblems(t *testing.T) {
 				t.Errorf("answer request lacks %q: %s", tc.want, w.llmRequests[1])
 			}
 		})
+	}
+}
+
+// T35: nothing due → Alfred offers practice; when the user agrees, the quiz runs without saving.
+func TestQuizOffersPractice(t *testing.T) {
+	w := newWorld(t, haNoHit)
+	deck := quizDeck(t, w)
+	ctx := context.Background()
+	if _, err := w.quiz.Start(ctx, testDevice, "Spanish", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := w.quiz.Grade(ctx, testDevice, "good", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, _ := w.cards.Cards(ctx, deck)
+
+	quizTurn(t, w, `quiz_start {"deck":"Spanish"}`, "")
+	if a := w.llmRequests[1]; !strings.Contains(a, "Offer to practise anyway") || w.quiz.Current(testDevice, time.Hour) != nil {
+		t.Fatalf("answer request = %s", a)
+	}
+	quizTurn(t, w, `quiz_start {"deck":"Spanish","practise":true}`, "")
+	if a := w.llmRequests[1]; !strings.Contains(a, "practice") || !strings.Contains(a, `"Fisch"`) {
+		t.Fatalf("answer request = %s", a)
+	}
+	quizTurn(t, w, `quiz_grade {"rating":"again"}`, "")
+	if after, _ := w.cards.Cards(ctx, deck); !reflect.DeepEqual(before, after) {
+		t.Errorf("practice changed the schedule: %+v", after)
 	}
 }
