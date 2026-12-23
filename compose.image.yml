@@ -3,7 +3,7 @@
 # and text to speech. Bring a language model yourself (Ollama, or a cloud provider with a key).
 services:
   alfred-server:
-    image: ghcr.io/plattexdlol/alfred-server:latest # pin a version (e.g. :0.3.0) to update on purpose
+    image: ghcr.io/plattexdlol/alfred-server:latest # pin a version (e.g. :0.4.0) to update on purpose
     ports:
       - "8080:8080" # dashboard and API
       - "10700:10700" # devices (Wyoming TCP)
