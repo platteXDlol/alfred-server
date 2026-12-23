@@ -182,6 +182,22 @@ func TestQuizStartProblems(t *testing.T) {
 	if st, err := q.Start(ctx, dev, "verbs", time.Hour); !errors.Is(err, ErrNothingToStudy) && (err != nil || st.Deck != "Spanish verbs") {
 		t.Fatalf("Start(verbs) = %+v, %v", st, err)
 	}
+	// T34: spoken forms of the same name.
+	for _, name := range []string{"deck Spanish", "the deck Spanish", "my Spanish deck", "Spanish flashcards", "The Spanish Deck"} {
+		if st, err := q.Start(ctx, dev, name, time.Hour); err != nil || st.Deck != "Spanish" {
+			t.Errorf("Start(%q) = %+v, %v", name, st, err)
+		}
+	}
+	// The exact name wins over a shortened one.
+	_, _ = s.CreateDeck(ctx, "My Spanish")
+	if _, err := q.Start(ctx, dev, "my spanish", time.Hour); !errors.Is(err, ErrNothingToStudy) {
+		t.Errorf("Start(my spanish) err = %v, want the empty deck of that name", err)
+	}
+	// A deck whose name is only such words can still be found.
+	_, _ = s.CreateDeck(ctx, "My deck")
+	if _, err := q.Start(ctx, dev, "my deck", time.Hour); !errors.Is(err, ErrNothingToStudy) {
+		t.Errorf("Start(my deck) err = %v, want the empty deck", err)
+	}
 	empty := NewQuizzes(newStore(t))
 	if _, err := empty.Start(ctx, dev, "Spanish", time.Hour); !errors.Is(err, ErrNoDecks) {
 		t.Fatalf("no decks: err = %v", err)
