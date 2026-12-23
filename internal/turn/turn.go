@@ -89,6 +89,10 @@ func Fail(s Sink, err error) {
 func Run(ctx context.Context, m Models, s Sink, pcm []byte, f audio.Format) (rec Record, err error) {
 	rec.StartedAt = time.Now()
 	defer func() { rec.Total = time.Since(rec.StartedAt) }()
+	if len(pcm) == 0 {
+		_ = s.State("idle") // the button was only tapped: nothing was said
+		return rec, nil
+	}
 	_ = s.State("thinking")
 	sttCtx, cancel := context.WithTimeout(ctx, sttTimeout)
 	text, err := m.Transcribe(sttCtx, pcm, f)
