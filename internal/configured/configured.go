@@ -51,6 +51,7 @@ type Models struct {
 	ttsModel      string
 	voice         string
 	clone         *speech.Clone // custom voice; nil = the preset voice
+	name          string        // of the assistant
 	system        string
 	ha            settings.HAConnection // fast paths 1 and 2; empty = not set up
 	fast          provider.Conn         // fast path 2; fastModel "" = not set
@@ -84,7 +85,7 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 	if err != nil {
 		return nil, err
 	}
-	m := &Models{system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute, place: s.WeatherLocation, quiz: qz}
+	m := &Models{name: s.AssistantName, system: systemPrompt(s), conv: conv, deviceID: deviceID, idle: time.Duration(s.SessionIdleMinutes) * time.Minute, place: s.WeatherLocation, quiz: qz}
 	if qz != nil {
 		m.quizNow = qz.Current(deviceID, m.idle)
 	}
@@ -225,6 +226,7 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 // route picks who answers.
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
+// Questions skip fast path 2, so a small model cannot change something at home by mistake (T36).
 // During a flashcard quiz the full model judges every answer, so the fast paths are skipped.
 func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
 	if m.haReady() && (m.quizNow == nil || m.llmModel == "") {
@@ -240,7 +242,7 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
 		}
-		if m.fastModel != "" {
+		if m.fastModel != "" && (m.llmModel == "" || !isQuestion(user, m.name)) {
 			if handled, err := m.fastPath(ctx, user, onDelta); handled || err != nil {
 				return turn.PathFastModel, err
 			}

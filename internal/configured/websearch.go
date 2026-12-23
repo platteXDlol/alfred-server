@@ -30,7 +30,7 @@ var webSearchTool = llm.Tool{
 }
 
 // fullAnswer streams the full model's answer. Round 1 offers memory, session_search, weather,
-// todo_list and, when set up, web_search. If the model calls tools, the server runs them (a filler first when it
+// todo_list and, when set up, home_state and web_search. If the model calls tools, the server runs them (a filler first when it
 // searches) and round 2 answers with the results and no tools: memory is only written
 // and lists only changed before any web page was read, so nothing on a page can act or reach them.
 func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(string) error) error {
@@ -44,6 +44,9 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 	}
 	msgs := append(m.history[:len(m.history):len(m.history)], llm.Message{Role: "user", Content: user})
 	tools := append([]llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}, m.quizTools()...)
+	if m.haReady() {
+		tools = append(tools, homeStateTool)
+	}
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
 	}
@@ -76,6 +79,9 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			m.quizCall(ctx, c, &b)
 		case c.Name == todoTool.Name:
 			m.todo(ctx, c.Args, &b)
+		case c.Name == homeStateTool.Name && m.haReady():
+			m.homeState(ctx, c.Args, &b)
+			keep = false // names and media titles come from outside
 		case c.Name == memoryTool.Name:
 			fmt.Fprintf(&b, "\nYou used the memory tool: %s\n", editMemory(ctx, m.mem, c.Args))
 		case c.Name == webSearchTool.Name && m.search.Kind != "" && !searched:

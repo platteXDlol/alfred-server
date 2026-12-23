@@ -2,6 +2,7 @@ package configured
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -71,6 +72,7 @@ type world struct {
 	haLanguage string // language of the last /api/conversation/process request
 	llmCalls   int
 
+	heard           string   // what speech to text understands ("" = "Turn on the kitchen light")
 	mcpFail         string   // "tools/list" or "tools/call": HA answers 500 to it
 	haCalls         []string // tool calls HA received
 	fastReply       string   // the fast model's answer to its tool request (OpenAI JSON)
@@ -96,6 +98,7 @@ type world struct {
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
 	llmToolText string               // the full model says this before its tool calls
 	llmNoThink  bool                 // the last full-model request switched thinking off
+	llmHome     string               // the full model calls home_state with these JSON arguments
 	llmPast     []string             // tool calls and results in the history of the last request with tools
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
@@ -171,7 +174,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			w.haLanguage = req.Language
 			_, _ = rw.Write([]byte(w.haAnswer))
 		case "/audio/v1/audio/transcriptions":
-			_, _ = rw.Write([]byte(`{"text":"Turn on the kitchen light"}`))
+			_, _ = fmt.Fprintf(rw, `{"text":%q}`, cmp.Or(w.heard, "Turn on the kitchen light"))
 		case "/audio/v1/audio/speech":
 			_, _ = rw.Write(make([]byte, 4800))
 		case "/meteo/v1/forecast":
@@ -225,7 +228,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "") {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "" || w.llmHome != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
@@ -241,6 +244,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmTodo != "" {
 					calls = append(calls, `{"index":4,"function":{"name":"todo_list","arguments":`+strconv.Quote(w.llmTodo)+`}}`)
+				}
+				if w.llmHome != "" {
+					calls = append(calls, `{"index":6,"function":{"name":"home_state","arguments":`+strconv.Quote(w.llmHome)+`}}`)
 				}
 				if w.llmWeather {
 					calls = append(calls, `{"index":3,"function":{"name":"weather","arguments":"{}"}}`)
