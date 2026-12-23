@@ -52,13 +52,17 @@ func (m *Models) fastPath(ctx context.Context, user string, onDelta func(string)
 		}
 		return false, nil
 	}
-	results, err := m.haCall(ctx, reply.Calls)
+	results, nothing, err := m.haCall(ctx, reply.Calls)
 	if err != nil {
 		if ctx.Err() != nil {
 			return true, ctx.Err()
 		}
 		slog.Warn("Home Assistant tool call failed", "err", err)
 		return true, onDelta(unreachable)
+	}
+	if nothing {
+		m.haUnknown = true
+		return false, nil
 	}
 	// Second call: the result as plain text, so it streams like any answer and needs no
 	// provider-specific tool-result messages. It may still hand over when HA knew nothing that
@@ -99,22 +103,27 @@ func (m *Models) haTools(ctx context.Context) ([]llm.Tool, error) {
 	return tools, nil
 }
 
-// haCall runs the calls in order in one session; results are one line per call.
-func (m *Models) haCall(ctx context.Context, calls []llm.ToolCall) (string, error) {
+// haCall runs the calls in order in one session; results are one line per call. nothing = it only
+// read the state of the home and HA found no matching device, so HA cannot answer (T33). A failed
+// command is not "nothing": the user must hear about it.
+func (m *Models) haCall(ctx context.Context, calls []llm.ToolCall) (results string, nothing bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
 	defer cancel()
 	s, err := homeassistant.Connect(ctx, m.ha.URL, m.ha.Token)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { _ = s.Close() }()
 	var out strings.Builder
+	nothing = true
 	for _, c := range calls {
 		res, err := s.Call(ctx, c.Name, c.Args)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
+		// Newer HA versions prefix the name with "homeassistant__".
+		nothing = nothing && strings.HasSuffix(c.Name, "GetLiveContext") && strings.HasPrefix(res, "Error: ")
 		fmt.Fprintf(&out, "- %s %s → %s\n", c.Name, c.Args, res)
 	}
-	return out.String(), nil
+	return out.String(), nothing, nil
 }

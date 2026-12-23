@@ -38,6 +38,10 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 	if m.quizNow != nil {
 		system += quizPrompt(m.quizNow)
 	}
+	if m.haUnknown {
+		system += "\n\nHome Assistant was asked and knows nothing about this. For a device or room at home, " +
+			"tell the user that Home Assistant does not show you such a device. Otherwise answer it yourself or with your tools."
+	}
 	msgs := append(m.history[:len(m.history):len(m.history)], llm.Message{Role: "user", Content: user})
 	tools := append([]llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}, m.quizTools()...)
 	if m.search.Kind != "" {
