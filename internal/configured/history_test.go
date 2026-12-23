@@ -143,3 +143,66 @@ func TestContextSize(t *testing.T) {
 		t.Errorf("override: %d (%v)", m.contextTokens, err)
 	}
 }
+
+// pastTools runs a turn without tool calls and returns the tool use its request shows as history.
+func pastTools(t *testing.T, w *world) string {
+	t.Helper()
+	w.llmTodo, w.llmSearch, w.llmRecall, w.llmWeather = "", "", "", false
+	if _, _, err := runTurn(t, load(t, w)); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(w.llmPast, "|")
+}
+
+// T32: without its earlier tool calls in the history, the model learned to claim "done" without
+// calling a tool. The next request shows the call and its result.
+func TestToolUseInHistory(t *testing.T) {
+	w := newWorld(t, haNoHit)
+	addTodoTools(w, "todo__", "Shopping list")
+	todoTurn(t, w, `{"action":"add","items":["milk"]}`, w.srv.URL+"/ha")
+	got := pastTools(t, w)
+	if !strings.HasPrefix(got, `todo_list {"action":"add","items":["milk"]}|result `) || !strings.Contains(got, "action_done") {
+		t.Fatalf("history = %s", got)
+	}
+}
+
+// Text from the web (or from old conversations) never reaches a request with tools: it could
+// contain instructions. The history only shows that a search happened.
+func TestSearchResultsStayOutOfHistory(t *testing.T) {
+	w := searchSetup(t)
+	w.llmRecall = "race"
+	if _, _, err := runTurn(t, load(t, w)); err != nil {
+		t.Fatal(err)
+	}
+	got := pastTools(t, w)
+	if !strings.Contains(got, "web_search {") || !strings.Contains(got, "session_search {") {
+		t.Fatalf("history = %s", got)
+	}
+	if strings.Contains(got, "Norris") || strings.Contains(got, "past_conversations") {
+		t.Fatalf("search results are in the history: %s", got)
+	}
+}
+
+// What Home Assistant did on a fast path is marked as a tool call too: after "Milk is on the
+// list" from HA, the full model must not claim the next item without a call.
+func TestHomeAssistantInHistory(t *testing.T) {
+	w := newWorld(t, haDone)
+	m, err := w.load(t, complete(), w.srv.URL+"/ha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathHomeAssistant {
+		t.Fatalf("path %s, err %v", s.path, err)
+	}
+	if got := pastTools(t, w); !strings.HasPrefix(got, `home_assistant {"request":"Turn on the kitchen light"}|result `) {
+		t.Fatalf("history after HA = %q", got)
+	}
+
+	w, m = fastSetup(t, fastTurnOff, false)
+	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathFastModel {
+		t.Fatalf("path %s, err %v", s.path, err)
+	}
+	if got := pastTools(t, w); !strings.HasPrefix(got, `home_assistant {"request":"Turn on the kitchen light"}|result `) {
+		t.Fatalf("history after the fast model = %q", got)
+	}
+}

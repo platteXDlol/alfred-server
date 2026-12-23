@@ -65,11 +65,12 @@ type Models struct {
 	memory        string                    // memory part of the full model's system prompt
 	conv          Conversations             // where the exchanges of this device are stored
 	deviceID      string
-	idle          time.Duration          // a conversation ends after this much silence
-	contextTokens int                    // of the full model
-	history       []llm.Message          // newest exchanges of the conversation, word for word
-	earlier       string                 // older exchanges, compacted for the system prompt
-	sources       []conversations.Source // web pages of this turn's answer
+	idle          time.Duration           // a conversation ends after this much silence
+	contextTokens int                     // of the full model
+	history       []llm.Message           // newest exchanges of the conversation, word for word
+	earlier       string                  // older exchanges, compacted for the system prompt
+	sources       []conversations.Source  // web pages of this turn's answer
+	tools         []conversations.ToolUse // tools used in this turn
 }
 
 var _ turn.Models = (*Models)(nil)
@@ -211,7 +212,7 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 	if answer := strings.TrimSpace(said.String()); path != "" && answer != "" {
 		// Own context: a turn cut off by barge-in is still stored.
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		e := conversations.Exchange{At: at, Path: path, User: user, Answer: answer, Sources: m.sources}
+		e := conversations.Exchange{At: at, Path: path, User: user, Answer: answer, Sources: m.sources, Tools: m.tools}
 		if err := m.conv.Add(sctx, m.deviceID, m.idle, e); err != nil {
 			slog.Warn("could not store the exchange", "device", m.deviceID, "err", err)
 		}
@@ -233,6 +234,7 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 		case ctx.Err() != nil:
 			return "", ctx.Err()
 		case handled:
+			m.usedHomeAssistant(user)
 			return turn.PathHomeAssistant, onDelta(reply)
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
