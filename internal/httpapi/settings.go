@@ -59,10 +59,9 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		Language:     nullable(fields, "language", in.Language),
 		Models:       a.modelChoices(r, fields, in.Models),
 	}
-	if raw, ok := in.Models["fastModelAnswers"]; ok {
-		p.FastModelAnswers = new(false)
-		if json.Unmarshal(raw, &p.FastModelAnswers) != nil || p.FastModelAnswers == nil {
-			fields["models.fastModelAnswers"] = "Must be true or false."
+	for name, dst := range map[string]**bool{"fastModelAnswers": &p.FastModelAnswers, "fullModelThinking": &p.FullModelThinking} {
+		if raw, ok := in.Models[name]; ok && (json.Unmarshal(raw, dst) != nil || *dst == nil) {
+			fields["models."+name] = "Must be true or false."
 		}
 	}
 	if in.AssistantName != nil {
@@ -112,7 +111,7 @@ func (a *server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		writeFieldErrors(w, fields)
 		return
 	}
-	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && !p.PersonalityID.Set && !p.WeatherSet && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
+	if p.AssistantName == nil && p.FormOfAddress == nil && len(p.Models) == 0 && p.FastModelAnswers == nil && p.FullModelThinking == nil && p.MemorySize == nil && p.SessionIdleMinutes == nil && p.PersonalityPreset == nil && !p.PersonalityID.Set && !p.WeatherSet && !p.Language.Set && !p.HAURL.Set && !p.HAToken.Set &&
 		!p.SearchKind.Set && !p.SearchURL.Set && !p.SearchAPIKey.Set {
 		writeError(w, http.StatusBadRequest, "invalid_input", "Send at least one field to change.")
 		return

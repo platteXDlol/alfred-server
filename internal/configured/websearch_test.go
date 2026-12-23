@@ -79,11 +79,12 @@ func TestSearchFails(t *testing.T) {
 	}
 }
 
-// Some local models reject tools: answer without search instead of failing the turn.
+// Some local models reject tools: answer without search instead of failing the turn. The 400 does
+// not say what was rejected, so the thinking switch is dropped first (T31), then the tools.
 func TestModelRejectsTools(t *testing.T) {
 	w := searchSetup(t)
 	w.llmRejects = true
-	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "From the model." || len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[1], "tools 0: ") {
+	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "From the model." || len(w.llmRequests) != 3 || !strings.HasPrefix(w.llmRequests[2], "tools 0: ") {
 		t.Fatalf("err %v, text %q, requests %q", err, s.text.String(), w.llmRequests)
 	}
 }

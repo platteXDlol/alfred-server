@@ -95,6 +95,7 @@ type world struct {
 	llmTodo     string               // the full model calls todo_list with these JSON arguments
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
 	llmToolText string               // the full model says this before its tool calls
+	llmNoThink  bool                 // the last full-model request switched thinking off
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
 	ha          *mcp.Server // the fake Home Assistant, to add tools
@@ -189,6 +190,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			_, _ = rw.Write([]byte(`{"results":[{"title":"Race report","url":"https://f1.example/r","content":"Norris won the 2026 title."}]}`))
 		case "/llm/v1/chat/completions":
 			var req struct {
+				Kwargs   map[string]any `json:"chat_template_kwargs"`
 				Tools    []any
 				Messages []struct{ Role, Content string }
 			}
@@ -196,6 +198,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			if req.Messages[0].Role == "system" {
 				w.llmSystem = req.Messages[0].Content
 			}
+			w.llmNoThink = req.Kwargs["enable_thinking"] == false
 			w.llmMsgs = nil
 			for _, m := range req.Messages {
 				w.llmMsgs = append(w.llmMsgs, llmMsg(m))

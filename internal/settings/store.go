@@ -46,6 +46,8 @@ type Models struct {
 	FullModel    *ModelRef `json:"fullModel"`
 	// FastModelAnswers: the fast model's plain-text reply is spoken (true) or handed to the full model.
 	FastModelAnswers bool `json:"fastModelAnswers"`
+	// FullModelThinking: a reasoning full model may think before it answers (slower).
+	FullModelThinking bool `json:"fullModelThinking"`
 }
 
 func (m *Models) slot(r Role) **ModelRef {
@@ -112,6 +114,7 @@ type Patch struct {
 	WeatherLocation    *weather.Location
 	Models             map[Role]*ModelRef
 	FastModelAnswers   *bool
+	FullModelThinking  *bool
 	HAURL              Field
 	HAToken            Field
 	SearchKind         Field
@@ -154,10 +157,10 @@ func get(ctx context.Context, q querier) (Settings, error) {
 	var wName, wCountry sql.NullString
 	var wLat, wLon sql.NullFloat64
 	err := q.QueryRowContext(ctx, `SELECT assistant_name, form_of_address, language, memory_size, session_idle_minutes,
-		personality_preset, personality_id, coalesce((SELECT text FROM personality WHERE id = personality_id), ''), ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers,
+		personality_preset, personality_id, coalesce((SELECT text FROM personality WHERE id = personality_id), ''), ha_url, ha_token_enc IS NOT NULL, search_kind, search_url, search_api_key_enc IS NOT NULL, fast_model_answers, full_model_thinking,
 		weather_name, weather_country, weather_latitude, weather_longitude
 		FROM settings`).Scan(&st.AssistantName, &st.FormOfAddress, &st.Language, &st.MemorySize, &st.SessionIdleMinutes,
-		&st.Personality.Preset, &st.Personality.CustomID, &st.Personality.Text, &st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers,
+		&st.Personality.Preset, &st.Personality.CustomID, &st.Personality.Text, &st.HomeAssistant.URL, &st.HomeAssistant.HasToken, &st.Search.Kind, &st.Search.URL, &st.Search.HasAPIKey, &st.Models.FastModelAnswers, &st.Models.FullModelThinking,
 		&wName, &wCountry, &wLat, &wLon)
 	if err != nil {
 		return Settings{}, fmt.Errorf("read settings: %w", err)
@@ -222,13 +225,14 @@ func (s *Store) Update(ctx context.Context, p Patch) (Settings, error) {
 		personality_preset = COALESCE(?, personality_preset),
 		personality_id = CASE WHEN ? THEN ? ELSE personality_id END,
 		fast_model_answers = COALESCE(?, fast_model_answers),
+		full_model_thinking = COALESCE(?, full_model_thinking),
 		ha_url = CASE WHEN ? THEN ? ELSE ha_url END,
 		ha_token_enc = CASE WHEN ? THEN ? ELSE ha_token_enc END,
 		search_kind = CASE WHEN ? THEN ? ELSE search_kind END,
 		search_url = CASE WHEN ? THEN ? ELSE search_url END,
 		search_api_key_enc = CASE WHEN ? THEN ? ELSE search_api_key_enc END,
 		updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.SessionIdleMinutes, p.PersonalityPreset, p.PersonalityID.Set, p.PersonalityID.Value, p.FastModelAnswers,
+		p.AssistantName, p.FormOfAddress, p.Language.Set, p.Language.Value, p.MemorySize, p.SessionIdleMinutes, p.PersonalityPreset, p.PersonalityID.Set, p.PersonalityID.Value, p.FastModelAnswers, p.FullModelThinking,
 		p.HAURL.Set, p.HAURL.Value,
 		p.HAToken.Set, haToken,
 		p.SearchKind.Set, p.SearchKind.Value,

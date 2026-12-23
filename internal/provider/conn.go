@@ -26,6 +26,9 @@ func (e *StatusError) Error() string { return fmt.Sprintf("HTTP %d", e.Code) }
 // and sets the API key header of the provider's kind. Timeouts come from the context.
 type Conn struct {
 	Kind Kind
+	// NoThinking asks a reasoning model to answer at once (package llm).
+	NoThinking bool
+
 	base string
 	key  string
 }
