@@ -40,6 +40,35 @@ func TestSplitSentences(t *testing.T) {
 	}
 }
 
+// T30: the first piece may end at a comma, so speech starts before the whole sentence is there.
+func TestFirstClause(t *testing.T) {
+	for _, tc := range []struct{ in, clause, rest string }{
+		{"Napoleon was a French general, who ruled Europe", "Napoleon was a French general,", "who ruled Europe"},
+		{"Napoleon was a French general, who", "", "Napoleon was a French general, who"},                                                                           // wait: too little after the comma
+		{"Quite well, thank you for asking", "", "Quite well, thank you for asking"},                                                                               // too short: its audio would run out
+		{"I trust the day is treating you well, Sir. How are you?", "", "I trust the day is treating you well, Sir. How are you?"},                                 // never "Sir." alone
+		{"The house has a value of 1,000,000 francs", "", "The house has a value of 1,000,000 francs"},                                                             // a number
+		{"Good evening, sir. The lights in the kitchen are on, the others are off", "", "Good evening, sir. The lights in the kitchen are on, the others are off"}, // a sentence is ready
+	} {
+		if clause, rest := firstClause(tc.in); clause != tc.clause || rest != tc.rest {
+			t.Errorf("firstClause(%q) = %q, %q; want %q, %q", tc.in, clause, rest, tc.clause, tc.rest)
+		}
+	}
+}
+
+// Only the start of an answer is cut at a comma; later sentences stay whole and sound natural.
+func TestOnlyFirstPieceIsCutAtComma(t *testing.T) {
+	m := &models{transcript: "Hi", answer: []string{
+		"Napoleon was a French general, ", "who ruled much ", "of Europe. ", "He was born on Corsica in 1769, and he died in 1821."}}
+	if _, err := Run(context.Background(), m, &sink{}, []byte{0, 0}, mic); err != nil {
+		t.Fatal(err)
+	}
+	want := "Napoleon was a French general,|who ruled much of Europe.|He was born on Corsica in 1769, and he died in 1821."
+	if got := strings.Join(m.spoken, "|"); got != want {
+		t.Errorf("spoken = %s\nwant     %s", got, want)
+	}
+}
+
 // sink records what the device would receive.
 type sink struct {
 	mu     sync.Mutex

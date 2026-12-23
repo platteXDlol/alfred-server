@@ -160,13 +160,25 @@ func answer(ctx context.Context, m Models, s Sink, text string, sentences chan<-
 		}
 	}
 	var pending string
+	started := false
 	path, err := m.Answer(llmCtx, text, func(delta string) error {
 		if rec.FirstToken == 0 && strings.TrimSpace(delta) != "" {
 			rec.FirstToken = time.Since(rec.StartedAt)
 		}
 		_ = s.Text(delta)
-		done, rest := splitSentences(pending + delta)
+		pending += delta
+		if !started {
+			clause, rest := firstClause(pending)
+			if clause != "" {
+				if err := send(clause); err != nil {
+					return err
+				}
+				started, pending = true, rest
+			}
+		}
+		done, rest := splitSentences(pending)
 		pending = rest
+		started = started || len(done) > 0
 		for _, sentence := range done {
 			if err := send(sentence); err != nil {
 				return err
@@ -246,7 +258,23 @@ func (sp *speaker) say(ctx context.Context, text string) error {
 const (
 	minSentence = 10  // shorter pieces ("Yes.") wait for the next sentence
 	maxSentence = 250 // a sentence that never ends is cut at a space
+	minClause   = 25  // a shorter first clause would be spoken before the next piece is rendered
 )
+
+// firstClause cuts the start of an answer at a comma, semicolon or colon: many text-to-speech
+// servers send nothing until the whole piece is rendered, so a short first piece is heard sooner.
+// It returns "" while there is no good cut or when a complete sentence is ready anyway.
+func firstClause(text string) (string, string) {
+	if done, _ := splitSentences(text); len(done) > 0 {
+		return "", text
+	}
+	for i := minClause - 1; i < len(text)-1; i++ {
+		if strings.IndexByte(",;:", text[i]) >= 0 && text[i+1] == ' ' && len(strings.TrimSpace(text[i+1:])) >= minSentence {
+			return strings.TrimSpace(text[:i+1]), strings.TrimLeft(text[i+1:], " ")
+		}
+	}
+	return "", text
+}
 
 // splitSentences returns the complete sentences at the start of text and the rest.
 // A sentence ends at . ! or ? (after closing quotes) followed by whitespace, or at a newline.
