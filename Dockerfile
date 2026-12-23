@@ -6,7 +6,7 @@ FROM mwader/static-ffmpeg:9.1-1 AS ffmpeg
 # Web stage: the alfred-web dashboard at a pinned release tag, served by the Go server (T18).
 # Pinned: bump on purpose. ADD fetches the tag with BuildKit, so the stage needs no git.
 FROM node:24.15-alpine AS web
-ARG WEB_VERSION=v0.3.0
+ARG WEB_VERSION=v0.3.1
 WORKDIR /src
 ADD https://github.com/platteXDlol/alfred-web.git#${WEB_VERSION} .
 # pnpm in the version pinned by alfred-web's package.json "packageManager".
@@ -28,7 +28,7 @@ RUN mkdir -p /out/data
 # Final stage: no shell, no package manager, runs as non-root (uid 65532).
 FROM gcr.io/distroless/static-debian12:nonroot
 ARG VERSION=dev
-ARG WEB_VERSION=v0.3.0
+ARG WEB_VERSION=v0.3.1
 LABEL org.opencontainers.image.source="https://github.com/platteXDlol/alfred-server" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.description="Alfred voice assistant server with the alfred-web ${WEB_VERSION} dashboard" \
