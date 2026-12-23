@@ -335,3 +335,16 @@ func TestRecordOnFailure(t *testing.T) {
 		t.Errorf("barge-in: %+v", r)
 	}
 }
+
+// T40: a button tapped too briefly gives an empty recording. Speech to text answers HTTP 500 to it;
+// nothing was said, so nothing is asked and no error is shown.
+func TestEmptyRecording(t *testing.T) {
+	m := &models{transcript: "never"}
+	s := &sink{}
+	if _, err := Run(context.Background(), m, s, nil, mic); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(s.all()); got != "[state idle]" || m.heard != nil {
+		t.Errorf("events = %s, heard %v", got, m.heard)
+	}
+}

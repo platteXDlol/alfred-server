@@ -78,7 +78,7 @@ func TestQuizAnswerIsGraded(t *testing.T) {
 	if !strings.HasPrefix(w.llmRequests[0], "tools 8: ") {
 		t.Errorf("first request = %q; want quiz_grade, quiz_stop and home_state offered too", w.llmRequests[0])
 	}
-	for _, want := range []string{`"Fisch"`, `"fish"`, "quiz_grade", "leniently"} {
+	for _, want := range []string{`"Fisch"`, `"fish"`, "quiz_grade", "leniently", "what speech recognition understood"} {
 		if !strings.Contains(w.llmSystem, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

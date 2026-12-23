@@ -34,7 +34,10 @@ var (
 func quizPrompt(st *flashcards.Status) string {
 	return fmt.Sprintf("\n\nA flashcard quiz is running (deck %q, card %d of %d). You asked the user for the answer to %q. "+
 		"The right answer is %q. When the user answers, judge leniently: synonyms, a missing article, small slips "+
-		"and a different word order count as right. Then call quiz_grade with again (wrong or no idea), hard (partly right), "+
+		"and a different word order count as right. "+
+		"You read what speech recognition understood, which often writes a foreign word as a similar sounding one of another "+
+		"language (\"Hoont\" or \"hunt\" for \"Hund\"): when it could sound like the right answer, it is right. "+
+		"Then call quiz_grade with again (wrong or no idea), hard (partly right), "+
 		"good (right) or easy (right, and the user says it was easy). Do not say the right answer before grading. "+
 		"If the user wants to end the quiz, call quiz_stop.", st.Deck, st.Number, st.Total, st.Front, st.Back)
 }
