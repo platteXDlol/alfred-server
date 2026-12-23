@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -90,7 +92,7 @@ func compact(es []conversations.Exchange, system string, contextTokens int) (tai
 	room -= len(header) + len(footer)
 	var lines []string // newest first
 	for i := start - 1; i >= 0; i-- {
-		line := "\nYou: " + clip(es[i].User, 300) + "\nAlfred: " + clip(firstSentence(es[i].Answer), 200) + sourceNames(es[i])
+		line := "\nYou: " + clip(es[i].User, 300) + "\nAlfred: " + clip(firstSentence(es[i].Answer), 200) + " " + sourceNames(es[i])
 		if len(line) > room {
 			break
 		}
@@ -124,7 +126,7 @@ func (m *Models) used(name, args, result string) {
 // usedHomeAssistant marks what a fast path did; the full model sees one call per request.
 func (m *Models) usedHomeAssistant(user string) {
 	args, _ := json.Marshal(map[string]string{"request": user}) // a string always marshals
-	m.used("home_assistant", string(args), "")
+	m.used(homeAssistantName, string(args), "")
 }
 
 // clip cuts s to n characters (not bytes, so umlauts stay whole).
@@ -144,31 +146,22 @@ func firstSentence(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// sourceNames names the sources without URLs (they are in the stored exchange).
+// sourceNames names the web sites of the answer, so a later "what were your sources?" works. Page
+// titles stay out: they are outside text, and requests with this history can act at home (T37).
 func sourceNames(e conversations.Exchange) string {
-	if len(e.Sources) == 0 {
+	var sites []string
+	for _, s := range e.Sources {
+		if u, err := url.Parse(s.URL); err == nil && u.Hostname() != "" && !slices.Contains(sites, u.Hostname()) {
+			sites = append(sites, u.Hostname())
+		}
+	}
+	if len(sites) == 0 {
 		return ""
 	}
-	names := make([]string, len(e.Sources))
-	for i, s := range e.Sources {
-		names[i] = s.Title
-	}
-	return " (Sources: " + strings.Join(names, ", ") + ")"
+	return "(Sources: " + strings.Join(sites, ", ") + ")"
 }
 
-// assistantText is the answer with its sources, so a later "what were your sources?" works.
+// assistantText is the answer with its sources.
 func assistantText(e conversations.Exchange) string {
-	if len(e.Sources) == 0 {
-		return e.Answer
-	}
-	var b strings.Builder
-	b.WriteString(e.Answer + "\n(Sources: ")
-	for i, s := range e.Sources {
-		if i > 0 {
-			b.WriteString("; ")
-		}
-		b.WriteString(s.Title + " – " + s.URL)
-	}
-	b.WriteString(")")
-	return b.String()
+	return strings.TrimSpace(e.Answer + "\n" + sourceNames(e))
 }

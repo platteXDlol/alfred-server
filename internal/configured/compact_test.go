@@ -48,7 +48,7 @@ func TestCompactOlderExchanges(t *testing.T) {
 	if total := len(system) + size(tail) + len(earlier); total > 8192 {
 		t.Fatalf("system + tail + summary = %d characters, want ≤ 8192", total)
 	}
-	for _, want := range []string{"Earlier in this conversation", "You: question 0 ", "…", "Alfred: Norris won the title.", "(Sources: Race report)"} {
+	for _, want := range []string{"Earlier in this conversation", "You: question 0 ", "…", "Alfred: Norris won the title.", "(Sources: f1.example)"} {
 		if !strings.Contains(earlier, want) {
 			t.Errorf("summary lacks %q:\n%s", want, earlier)
 		}
