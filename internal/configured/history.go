@@ -13,6 +13,7 @@ import (
 	"github.com/platteXDlol/alfred-server/internal/conversations"
 	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/provider"
+	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
 // Conversations stores what was said with a device (T15b).
@@ -161,7 +162,11 @@ func sourceNames(e conversations.Exchange) string {
 	return "(Sources: " + strings.Join(sites, ", ") + ")"
 }
 
-// assistantText is the answer with its sources.
+// assistantText is the answer with its sources. Home Assistant's own clipped replies ("Added milk")
+// become a full sentence: the model copied their style down to half words (T43).
 func assistantText(e conversations.Exchange) string {
+	if e.Path == turn.PathHomeAssistant {
+		return "Home Assistant reports: " + strings.TrimRight(e.Answer, ". ") + "."
+	}
 	return strings.TrimSpace(e.Answer + "\n" + sourceNames(e))
 }
