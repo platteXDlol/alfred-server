@@ -62,6 +62,7 @@ type Models struct {
 	language      string                    // set answer language; "" = the user's
 	place         *weather.Location         // weather tool of the full model; nil = no location set
 	quiz          *flashcards.Quizzes       // flashcard quiz tools; nil = off
+	thinkAnswer   bool                      // think also while wording the answer from tool results
 	quizNow       *flashcards.Status        // the card the device's running quiz asks; nil = no quiz
 	mem           Memory                    // memory tool of the full model
 	memory        string                    // memory part of the full model's system prompt
@@ -126,7 +127,7 @@ func Load(ctx context.Context, st Settings, pr Providers, mem Memory, conv Conve
 		}
 		*job.conn, *job.model = c, job.ref.Model
 	}
-	m.llm.NoThinking = !s.Models.FullModelThinking
+	m.thinkAnswer = s.Models.FullModelThinking
 	m.voice = s.Models.TextToSpeech.Voice
 	if id := s.Models.TextToSpeech.CustomVoiceID; id != "" {
 		m.clone = loadClone(ctx, vs, id)
@@ -226,6 +227,7 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 // route picks who answers.
 // Fast path 1: Home Assistant's built-in intents first; if HA does not handle the
 // text, fails or is slow (3 s), fast path 2 (fast model with HA tools), then the full model.
+// The fast model does not know the conversation, so it only gets its first sentence (T37).
 // Questions skip fast path 2, so a small model cannot change something at home by mistake (T36).
 // During a flashcard quiz the full model judges every answer, so the fast paths are skipped.
 func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
@@ -242,7 +244,8 @@ func (m *Models) route(ctx context.Context, user string, onDelta func(string) er
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
 		}
-		if m.fastModel != "" && (m.llmModel == "" || !isQuestion(user, m.name)) {
+		starts := len(m.history) == 0 && m.earlier == ""
+		if m.fastModel != "" && (m.llmModel == "" || starts && !isQuestion(user, m.name)) {
 			if handled, err := m.fastPath(ctx, user, onDelta); handled || err != nil {
 				return turn.PathFastModel, err
 			}

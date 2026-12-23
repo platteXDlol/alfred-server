@@ -68,8 +68,10 @@ func (s *sink) Error(code, _ string) error {
 // and fast model (/fast) in one server.
 type world struct {
 	srv        *httptest.Server
-	haAnswer   string // body of /api/conversation/process
-	haLanguage string // language of the last /api/conversation/process request
+	haAnswer   string            // body of /api/conversation/process
+	haReplies  map[string]string // body per sentence, before haAnswer
+	haTexts    []string          // sentences sent to /api/conversation/process
+	haLanguage string            // language of the last /api/conversation/process request
 	llmCalls   int
 
 	heard           string   // what speech to text understands ("" = "Turn on the kitchen light")
@@ -97,8 +99,9 @@ type world struct {
 	llmTodo     string               // the full model calls todo_list with these JSON arguments
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
 	llmToolText string               // the full model says this before its tool calls
-	llmNoThink  bool                 // the last full-model request switched thinking off
+	llmThinks   []bool               // per full-model request: may it think?
 	llmHome     string               // the full model calls home_state with these JSON arguments
+	llmCommand  string               // the full model calls home_assistant with this request
 	llmPast     []string             // tool calls and results in the history of the last request with tools
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
@@ -169,10 +172,11 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			}
 			_, _ = fmt.Fprintf(rw, `{"data":[{"id":"qwen","max_model_len":%d}]}`, w.llmContext)
 		case "/ha/api/conversation/process":
-			var req struct{ Language string }
+			var req struct{ Language, Text string }
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			w.haLanguage = req.Language
-			_, _ = rw.Write([]byte(w.haAnswer))
+			w.haTexts = append(w.haTexts, req.Text)
+			_, _ = rw.Write([]byte(cmp.Or(w.haReplies[req.Text], w.haAnswer)))
 		case "/audio/v1/audio/transcriptions":
 			_, _ = fmt.Fprintf(rw, `{"text":%q}`, cmp.Or(w.heard, "Turn on the kitchen light"))
 		case "/audio/v1/audio/speech":
@@ -218,7 +222,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			if req.Messages[0].Role == "system" {
 				w.llmSystem = req.Messages[0].Content
 			}
-			w.llmNoThink = req.Kwargs["enable_thinking"] == false
+			w.llmThinks = append(w.llmThinks, req.Kwargs["enable_thinking"] != false)
 			w.llmMsgs = nil
 			for _, m := range req.Messages {
 				w.llmMsgs = append(w.llmMsgs, llmMsg{m.Role, m.Content})
@@ -228,7 +232,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "" || w.llmHome != "") {
+			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "" || w.llmHome != "" || w.llmCommand != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)
@@ -244,6 +248,9 @@ func newWorld(t *testing.T, haAnswer string) *world {
 				}
 				if w.llmTodo != "" {
 					calls = append(calls, `{"index":4,"function":{"name":"todo_list","arguments":`+strconv.Quote(w.llmTodo)+`}}`)
+				}
+				if w.llmCommand != "" {
+					calls = append(calls, `{"index":7,"function":{"name":"home_assistant","arguments":`+strconv.Quote(`{"request":"`+w.llmCommand+`"}`)+`}}`)
 				}
 				if w.llmHome != "" {
 					calls = append(calls, `{"index":6,"function":{"name":"home_state","arguments":`+strconv.Quote(w.llmHome)+`}}`)

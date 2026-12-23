@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -236,10 +237,12 @@ func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
 	}
 }
 
-// T31: the full model answers at once unless thinking is switched on in the settings.
+// T38: the model may always think while it chooses tools (without it, follow-ups such as "And eggs"
+// went wrong); while it words the answer from the results only when the setting is on.
 func TestFullModelThinking(t *testing.T) {
 	for _, thinking := range []bool{false, true} {
 		w := newWorld(t, haNoHit)
+		w.llmTodo = `{"action":"read"}` // a tool call, so there are two requests
 		s := complete()
 		s.Models.FullModelThinking = thinking
 		m, err := w.load(t, s, "")
@@ -249,8 +252,8 @@ func TestFullModelThinking(t *testing.T) {
 		if _, _, err := runTurn(t, m); err != nil {
 			t.Fatal(err)
 		}
-		if w.llmNoThink == thinking {
-			t.Errorf("fullModelThinking %v: request switched thinking off = %v", thinking, w.llmNoThink)
+		if want := []bool{true, thinking}; !slices.Equal(w.llmThinks, want) {
+			t.Errorf("fullModelThinking %v: requests may think = %v, want %v", thinking, w.llmThinks, want)
 		}
 	}
 }

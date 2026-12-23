@@ -21,7 +21,7 @@ import (
 )
 
 // ProtocolVersion is the alfred-protocol version this server implements.
-const ProtocolVersion = "0.10.0"
+const ProtocolVersion = "0.10.1"
 
 // maxBodyBytes caps request bodies; it also keeps huge passwords from tying up argon2.
 const maxBodyBytes = 64 << 10

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.10.0
+  version: 0.10.1
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -1432,9 +1432,10 @@ components:
           type: boolean
           default: false
           description: >-
-            Whether a reasoning model may think before it answers: false = answer at once (faster),
-            true = think first (slower, better for hard questions). No effect on models without
-            a thinking switch.
+            Whether a reasoning model also thinks while it words an answer from tool results: false =
+            word it at once (faster), true = think again (slower, may help with hard questions). It may
+            always think in the first step, where it chooses tools or answers directly. No effect on
+            models without a thinking switch.
 
     SettingsPatch:
       type: object

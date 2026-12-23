@@ -30,7 +30,7 @@ var webSearchTool = llm.Tool{
 }
 
 // fullAnswer streams the full model's answer. Round 1 offers memory, session_search, weather,
-// todo_list and, when set up, home_state and web_search. If the model calls tools, the server runs them (a filler first when it
+// todo_list and, when set up, home_state, home_assistant and web_search. If the model calls tools, the server runs them (a filler first when it
 // searches) and round 2 answers with the results and no tools: memory is only written
 // and lists only changed before any web page was read, so nothing on a page can act or reach them.
 func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(string) error) error {
@@ -46,6 +46,9 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 	tools := append([]llm.Tool{memoryTool, sessionSearchTool, weatherTool, todoTool}, m.quizTools()...)
 	if m.haReady() {
 		tools = append(tools, homeStateTool)
+		if m.quizNow == nil { // the answer "light" to a flashcard must not switch anything
+			tools = append(tools, m.homeAssistantTool())
+		}
 	}
 	if m.search.Kind != "" {
 		tools = append(tools, webSearchTool)
@@ -79,6 +82,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			m.quizCall(ctx, c, &b)
 		case c.Name == todoTool.Name:
 			m.todo(ctx, c.Args, &b)
+		case c.Name == homeAssistantName && m.haReady() && m.quizNow == nil:
+			keep = !m.commandHome(ctx, c.Args, &b) // HA's reply may name songs: outside text
 		case c.Name == homeStateTool.Name && m.haReady():
 			m.homeState(ctx, c.Args, &b)
 			keep = false // names and media titles come from outside
@@ -91,7 +96,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			}
 			keep = false
 		default:
-			continue // unknown tool: nothing was done
+			fmt.Fprintf(&b, "\nThe tool %q is not available; nothing was done with it. Do not claim that it was.\n", c.Name)
+			continue
 		}
 		result := ""
 		if keep {
@@ -108,6 +114,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 		}
 	}
 	b.WriteString("\nNow answer the user.")
+	// The model thinks while it chooses tools; wording the results needs no thinking (T38).
+	m.llm.NoThinking = !m.thinkAnswer
 	msgs[len(msgs)-1].Content = b.String()
 	return llm.Stream(ctx, m.llm, m.llmModel, system, msgs, onDelta)
 }
