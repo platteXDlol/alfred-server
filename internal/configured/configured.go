@@ -56,6 +56,7 @@ type Models struct {
 	fast          provider.Conn         // fast path 2; fastModel "" = not set
 	fastModel     string
 	fastAnswers   bool                      // speak the fast model's plain-text reply instead of handing it over
+	haUnknown     bool                      // Home Assistant was asked in this turn and found nothing
 	search        settings.SearchConnection // web_search tool of the full model; Kind "" = off
 	language      string                    // set answer language; "" = the user's
 	place         *weather.Location         // weather tool of the full model; nil = no location set

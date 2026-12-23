@@ -71,6 +71,45 @@ func TestFastModelHandsOverAfterHomeAssistant(t *testing.T) {
 	}
 }
 
+// T33: the real answer of HA to a weather question without a weather entity. The code hands over,
+// without asking the small model again: it made "I am not a voice assistant" out of the error.
+func TestFastModelHomeAssistantKnowsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool, result string
+		isError      bool
+		handsOver    bool
+	}{
+		"nothing found":    {"homeassistant__GetLiveContext", `{"error": "No exposed entities found in domain(s): weather"}`, true, true},
+		"older HA name":    {"GetLiveContext", `{"error": "No exposed entities found"}`, true, true},
+		"found":            {"homeassistant__GetLiveContext", `{"result": "Live Context: rainy"}`, false, false},
+		"a command failed": {"HassLightSet", `{"error": "no such light"}`, true, false}, // the user must hear that
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, m := fastSetup(t, `{"choices":[{"message":{"tool_calls":[{"function":{"name":"`+tc.tool+`","arguments":"{}"}}]}}]}`, false)
+			w.ha.AddTool(&mcp.Tool{Name: tc.tool, InputSchema: map[string]any{"type": "object"}},
+				func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{IsError: tc.isError, Content: []mcp.Content{&mcp.TextContent{Text: tc.result}}}, nil
+				})
+			s, _, err := runTurn(t, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.handsOver {
+				if s.path != turn.PathFastModel || len(w.fastCalls) != 2 {
+					t.Fatalf("path %s, fast calls %q; want the fast model to tell the result", s.path, w.fastCalls)
+				}
+				return
+			}
+			if s.path != turn.PathFullModel || s.text.String() != "From the model." || len(w.fastCalls) != 1 {
+				t.Fatalf("path %s, text %q, fast calls %q", s.path, s.text.String(), w.fastCalls)
+			}
+			if !strings.Contains(w.llmSystem, "Home Assistant was asked and knows nothing about this") {
+				t.Errorf("the full model does not know that HA found nothing: %s", w.llmSystem)
+			}
+		})
+	}
+}
+
 // Text already spoken stays the answer: handing over then would answer twice.
 func TestFastModelSpokeThenHandsOver(t *testing.T) {
 	w, m := fastSetup(t, fastTurnOff, false)
