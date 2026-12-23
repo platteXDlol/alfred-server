@@ -225,3 +225,23 @@ func TestSourceTitlesStayOutOfHistory(t *testing.T) {
 		t.Errorf("history = %.600s", all)
 	}
 }
+
+// T43: after Home Assistant's clipped "Added milk" the full model copied the style down to half
+// words ("But"). In its history the reply is a full sentence; the stored one stays as it was.
+func TestHomeAssistantReplyInHistory(t *testing.T) {
+	es := []conversations.Exchange{
+		{Path: turn.PathHomeAssistant, User: "Put milk on the list", Answer: "Added milk"},
+		{Path: turn.PathHomeAssistant, User: "Lights on", Answer: "Turned on."},
+		{Path: turn.PathFullModel, User: "How are you?", Answer: "Quite well."},
+	}
+	tail, _ := compact(es, "", 8192)
+	want := []string{"Home Assistant reports: Added milk.", "Home Assistant reports: Turned on.", "Quite well."}
+	for i, w := range want {
+		if got := tail[2*i+1].Content; got != w {
+			t.Errorf("answer %d = %q, want %q", i, got, w)
+		}
+	}
+	if es[0].Answer != "Added milk" {
+		t.Error("the stored answer changed")
+	}
+}
