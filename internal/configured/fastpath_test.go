@@ -99,7 +99,7 @@ type world struct {
 	llmTodo     string               // the full model calls todo_list with these JSON arguments
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
 	llmToolText string               // the full model says this before its tool calls
-	llmNoThink  bool                 // the last full-model request switched thinking off
+	llmThinks   []bool               // per full-model request: may it think?
 	llmHome     string               // the full model calls home_state with these JSON arguments
 	llmCommand  string               // the full model calls home_assistant with this request
 	llmPast     []string             // tool calls and results in the history of the last request with tools
@@ -222,7 +222,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			if req.Messages[0].Role == "system" {
 				w.llmSystem = req.Messages[0].Content
 			}
-			w.llmNoThink = req.Kwargs["enable_thinking"] == false
+			w.llmThinks = append(w.llmThinks, req.Kwargs["enable_thinking"] != false)
 			w.llmMsgs = nil
 			for _, m := range req.Messages {
 				w.llmMsgs = append(w.llmMsgs, llmMsg{m.Role, m.Content})

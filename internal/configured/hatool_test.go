@@ -72,3 +72,22 @@ func TestHomeAssistantToolOffered(t *testing.T) {
 		t.Errorf("during a quiz: %s", got)
 	}
 }
+
+// T37: the fast model does not know the conversation: it made "I have added milk" out of "And
+// eggs". It only gets the first sentence of a conversation.
+func TestFastModelOnlyStartsConversations(t *testing.T) {
+	w, m := fastSetup(t, fastTurnOff, false)
+	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathFastModel {
+		t.Fatalf("first turn: path %s, err %v", s.path, err)
+	}
+	s := complete()
+	s.Models.FastModel = ref("prov_fast", "small", "")
+	w.heard, w.fastCalls = "And the bedroom too", nil
+	m, err := w.load(t, s, w.srv.URL+"/ha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _, err := runTurn(t, m); err != nil || s.path != turn.PathFullModel || len(w.fastCalls) != 0 {
+		t.Fatalf("follow-up: path %s, fast calls %q, err %v", s.path, w.fastCalls, err)
+	}
+}

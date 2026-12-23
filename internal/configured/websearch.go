@@ -114,6 +114,8 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 		}
 	}
 	b.WriteString("\nNow answer the user.")
+	// The model thinks while it chooses tools; wording the results needs no thinking (T38).
+	m.llm.NoThinking = !m.thinkAnswer
 	msgs[len(msgs)-1].Content = b.String()
 	return llm.Stream(ctx, m.llm, m.llmModel, system, msgs, onDelta)
 }
