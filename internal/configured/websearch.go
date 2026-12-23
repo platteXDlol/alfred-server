@@ -65,9 +65,11 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 	b.WriteString(user + "\n")
 	searched := false
 	for _, c := range calls {
+		start, keep := b.Len(), true
 		switch {
 		case c.Name == sessionSearchTool.Name:
 			m.sessionSearch(ctx, user, c.Args, &b)
+			keep = false
 		case c.Name == weatherTool.Name:
 			m.weather(ctx, &b)
 		case m.quiz != nil && strings.HasPrefix(c.Name, "quiz_"):
@@ -81,7 +83,15 @@ func (m *Models) fullAnswer(ctx context.Context, user string, onDelta func(strin
 			if err := m.webSearch(ctx, user, c.Args, said, onDelta, &b); err != nil {
 				return err
 			}
+			keep = false
+		default:
+			continue // unknown tool: nothing was done
 		}
+		result := ""
+		if keep {
+			result = b.String()[start:]
+		}
+		m.used(c.Name, string(c.Args), result)
 	}
 	if said {
 		fmt.Fprintf(&b, "\nYou already said: %q. Continue from there; do not repeat it.", strings.TrimSpace(spoken.String()))

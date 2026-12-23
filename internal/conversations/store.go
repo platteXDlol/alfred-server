@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/platteXDlol/alfred-server/internal/id"
+	"github.com/platteXDlol/alfred-server/internal/llm"
 	"github.com/platteXDlol/alfred-server/internal/turn"
 )
 
@@ -34,7 +35,12 @@ type Exchange struct {
 	User    string    `json:"user"`
 	Answer  string    `json:"answer"`
 	Sources []Source  `json:"sources,omitempty"`
+	// Tools are for the model's history only, not for the export.
+	Tools []ToolUse `json:"-"`
 }
+
+// ToolUse is a tool Alfred used for an answer.
+type ToolUse = llm.ToolUse
 
 // Conversation is one session with a device (export).
 type Conversation struct {
@@ -55,13 +61,20 @@ func ts(t time.Time) string { return t.UTC().Format(timeFormat) }
 // Add appends e to the device's conversation, or starts a new one when the last exchange
 // is more than idle before e.At; then it prunes conversations older than MaxAge.
 func (s *Store) Add(ctx context.Context, deviceID string, idle time.Duration, e Exchange) error {
-	var sources any
+	var sources, tools any // NULL = none
 	if len(e.Sources) > 0 {
 		b, err := json.Marshal(e.Sources)
 		if err != nil {
 			return err
 		}
 		sources = string(b)
+	}
+	if len(e.Tools) > 0 {
+		b, err := json.Marshal(e.Tools)
+		if err != nil {
+			return err
+		}
+		tools = string(b)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -85,8 +98,8 @@ func (s *Store) Add(ctx context.Context, deviceID string, idle time.Duration, e 
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO exchange (conversation_id, at, path, user_text, answer, sources)
-		VALUES (?, ?, ?, ?, ?, ?)`, conv, ts(e.At), e.Path, e.User, e.Answer, sources); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO exchange (conversation_id, at, path, user_text, answer, sources, tools)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, conv, ts(e.At), e.Path, e.User, e.Answer, sources, tools); err != nil {
 		return fmt.Errorf("store exchange: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM conversation WHERE last_at < ?", ts(time.Now().Add(-MaxAge))); err != nil {
@@ -130,7 +143,7 @@ func (s *Store) All(ctx context.Context) ([]Conversation, error) {
 	return all, nil
 }
 
-const selectExchanges = "SELECT at, path, user_text, answer, sources FROM exchange WHERE "
+const selectExchanges = "SELECT at, path, user_text, answer, sources, tools FROM exchange WHERE "
 
 // exchanges runs query, a constant selectExchanges + condition.
 func (s *Store) exchanges(ctx context.Context, query string, args ...any) ([]Exchange, error) {
@@ -143,13 +156,18 @@ func (s *Store) exchanges(ctx context.Context, query string, args ...any) ([]Exc
 	for rows.Next() {
 		var e Exchange
 		var at string
-		var sources sql.NullString
-		if err := rows.Scan(&at, &e.Path, &e.User, &e.Answer, &sources); err != nil {
+		var sources, tools sql.NullString
+		if err := rows.Scan(&at, &e.Path, &e.User, &e.Answer, &sources, &tools); err != nil {
 			return nil, err
 		}
 		e.At, _ = time.Parse(timeFormat, at)
 		if sources.Valid {
 			if err := json.Unmarshal([]byte(sources.String), &e.Sources); err != nil {
+				return nil, err
+			}
+		}
+		if tools.Valid {
+			if err := json.Unmarshal([]byte(tools.String), &e.Tools); err != nil {
 				return nil, err
 			}
 		}

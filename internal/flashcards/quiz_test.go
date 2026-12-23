@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -182,8 +184,60 @@ func TestQuizStartProblems(t *testing.T) {
 	if st, err := q.Start(ctx, dev, "verbs", time.Hour); !errors.Is(err, ErrNothingToStudy) && (err != nil || st.Deck != "Spanish verbs") {
 		t.Fatalf("Start(verbs) = %+v, %v", st, err)
 	}
+	// T34: spoken forms of the same name.
+	for _, name := range []string{"deck Spanish", "the deck Spanish", "my Spanish deck", "Spanish flashcards", "The Spanish Deck"} {
+		if st, err := q.Start(ctx, dev, name, time.Hour); err != nil || st.Deck != "Spanish" {
+			t.Errorf("Start(%q) = %+v, %v", name, st, err)
+		}
+	}
+	// The exact name wins over a shortened one.
+	_, _ = s.CreateDeck(ctx, "My Spanish")
+	if _, err := q.Start(ctx, dev, "my spanish", time.Hour); !errors.Is(err, ErrNothingToStudy) {
+		t.Errorf("Start(my spanish) err = %v, want the empty deck of that name", err)
+	}
+	// A deck whose name is only such words can still be found.
+	_, _ = s.CreateDeck(ctx, "My deck")
+	if _, err := q.Start(ctx, dev, "my deck", time.Hour); !errors.Is(err, ErrNothingToStudy) {
+		t.Errorf("Start(my deck) err = %v, want the empty deck", err)
+	}
 	empty := NewQuizzes(newStore(t))
 	if _, err := empty.Start(ctx, dev, "Spanish", time.Hour); !errors.Is(err, ErrNoDecks) {
 		t.Fatalf("no decks: err = %v", err)
+	}
+}
+
+// T35: with nothing due the user can practise anyway: the soonest cards first, and the schedule
+// stays as it is. With due cards it is a normal quiz, so no progress is lost.
+func TestQuizPractise(t *testing.T) {
+	s, q, _, deck := quizWorld(t)
+	ctx := context.Background()
+	if st, err := q.Practise(ctx, dev, "Spanish", time.Hour); err != nil || st.Practice || st.Total != 3 {
+		t.Fatalf("with due cards = %+v, %v; want a normal quiz of 3", st, err)
+	}
+	fronts(t, q, Good, Good, Good)
+
+	if _, err := q.Start(ctx, dev, "Spanish", time.Hour); !errors.Is(err, ErrNothingDue) {
+		t.Fatalf("Start err = %v, want ErrNothingDue", err)
+	}
+	if _, err := s.db.Exec("UPDATE card SET due = '2026-12-30' WHERE front = 'Hund'"); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Cards(ctx, deck)
+	st, err := q.Practise(ctx, dev, "Spanish", time.Hour)
+	if err != nil || !st.Practice || st.Total != 4 {
+		t.Fatalf("Practise = %+v, %v; want practice with all 4 cards", st, err)
+	}
+	// A wrong card still comes back in the same round.
+	if got := fronts(t, q, Again, Good, Good, Good, Good); !strings.HasSuffix(got, "Hund "+strings.Fields(got)[0]+" ") {
+		t.Errorf("order = %s; want Hund (due last) and then the wrong card again", got)
+	}
+	after, _ := s.Cards(ctx, deck)
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("practice changed the schedule:\n%+v\n%+v", before, after)
+	}
+
+	_, _ = s.CreateDeck(ctx, "Capitals")
+	if _, err := q.Practise(ctx, dev, "Capitals", time.Hour); !errors.Is(err, ErrNothingToStudy) {
+		t.Errorf("empty deck err = %v", err)
 	}
 }

@@ -77,6 +77,7 @@ func (m *Models) fastPath(ctx context.Context, user string, onDelta func(string)
 	if err == nil && !said && slices.ContainsFunc(calls, func(c llm.ToolCall) bool { return c.Name == handOver }) {
 		return false, nil // nothing spoken yet, so the full model can answer cleanly
 	}
+	m.usedHomeAssistant(user)
 	return true, err
 }
 
