@@ -37,7 +37,7 @@ func TestWeatherQuestion(t *testing.T) {
 	if len(w.llmRequests) != 2 {
 		t.Fatalf("requests %q", w.llmRequests)
 	}
-	for _, want := range []string{"tools 0: ", "Zürich, Switzerland", "Tomorrow (Tuesday 2026-12-22): slight rain", "chance of precipitation 80 %"} {
+	for _, want := range []string{"Zürich, Switzerland", "Tomorrow (Tuesday 2026-12-22): slight rain", "chance of precipitation 80 %"} {
 		if !strings.Contains(w.llmRequests[1], want) {
 			t.Errorf("answer request lacks %q: %s", want, w.llmRequests[1])
 		}
@@ -81,8 +81,16 @@ func TestToolCallTextIsNotRepeated(t *testing.T) {
 	if got := s.text.String(); got != "Let me check. From the model." {
 		t.Errorf("spoken %q", got)
 	}
-	if len(w.llmRequests) != 2 || !strings.Contains(w.llmRequests[1], `You already said: "Let me check."`) ||
-		!strings.Contains(w.llmRequests[1], "do not repeat") {
+	if len(w.llmRequests) != 2 || !strings.Contains(w.llmRequests[1], "Let me check.") {
 		t.Fatalf("requests %q", w.llmRequests)
+	}
+	// The last request without tools has no tool messages, so it says it in words.
+	w = searchSetup(t)
+	w.llmToolText = "Let me check."
+	if s, _, err := runTurn(t, load(t, w)); err != nil || s.text.String() != "Let me check. From the model." {
+		t.Errorf("err %v, spoken %q", err, s.text.String())
+	}
+	if !strings.Contains(w.llmRequests[1], `You already said: "Let me check."`) || !strings.Contains(w.llmRequests[1], "do not repeat") {
+		t.Errorf("requests %q", w.llmRequests)
 	}
 }

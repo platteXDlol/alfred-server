@@ -61,9 +61,6 @@ func todoTurn(t *testing.T, w *world, args, haURL string) string {
 	if err != nil || s.text.String() != "From the model." || s.path != turn.PathFullModel || len(w.llmRequests) != 2 {
 		t.Fatalf("err %v, text %q, path %s, requests %q", err, s.text.String(), s.path, w.llmRequests)
 	}
-	if !strings.HasPrefix(w.llmRequests[1], "tools 0: ") {
-		t.Errorf("the answer request has tools: %q", w.llmRequests[1])
-	}
 	return w.llmRequests[1]
 }
 

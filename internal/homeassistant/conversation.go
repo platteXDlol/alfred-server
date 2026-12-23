@@ -10,12 +10,19 @@ import (
 	"strings"
 )
 
-// Converse hands text to Home Assistant's built-in intents (fast path 1). handled is
-// false when HA answers with an error (e.g. no_intent_match): the text goes on to a model.
+// Reply is Home Assistant's reaction to a sentence.
+type Reply struct {
+	Text    string
+	Handled bool // false: HA answered with an error (e.g. no_intent_match)
+	Answer  bool // Text answers a question; otherwise it confirms an action
+}
+
+// Converse hands text to Home Assistant's built-in intents (fast path 1). A text that is not
+// handled goes on to a model.
 // The agent is fixed, so HA never hands the text to its own LLM.
-func Converse(ctx context.Context, baseURL, token, language, text string) (reply string, handled bool, err error) {
+func Converse(ctx context.Context, baseURL, token, language, text string) (Reply, error) {
 	if baseURL == "" || token == "" {
-		return "", false, ErrNotConfigured
+		return Reply{}, ErrNotConfigured
 	}
 	hc, rt := newHTTPClient(ctx, token)
 	body := map[string]string{"text": text, "agent_id": "conversation.home_assistant", "language": language}
@@ -30,13 +37,13 @@ func Converse(ctx context.Context, baseURL, token, language, text string) (reply
 		} `json:"response"`
 	}
 	if err := restJSON(ctx, hc, rt, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/conversation/process", body, &out); err != nil {
-		return "", false, err
+		return Reply{}, err
 	}
 	switch out.Response.ResponseType {
 	case "action_done", "query_answer":
-		return out.Response.Speech.Plain.Speech, true, nil
+		return Reply{Text: out.Response.Speech.Plain.Speech, Handled: true, Answer: out.Response.ResponseType == "query_answer"}, nil
 	default:
-		return "", false, nil
+		return Reply{}, nil
 	}
 }
 

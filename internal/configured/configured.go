@@ -234,14 +234,14 @@ func (m *Models) Answer(ctx context.Context, user string, onDelta func(string) e
 func (m *Models) route(ctx context.Context, user string, onDelta func(string) error) (turn.Path, error) {
 	if m.haReady() && (m.llmModel == "" || m.quizNow == nil && !severalListItems(user)) {
 		haCtx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
-		reply, handled, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), user)
+		reply, err := homeassistant.Converse(haCtx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), user)
 		cancel()
 		switch {
 		case ctx.Err() != nil:
 			return "", ctx.Err()
-		case handled:
+		case reply.Handled:
 			m.usedHomeAssistant(user)
-			return turn.PathHomeAssistant, onDelta(reply)
+			return turn.PathHomeAssistant, onDelta(reply.Text)
 		case err != nil:
 			slog.Warn("Home Assistant fast path skipped", "err", err)
 		}

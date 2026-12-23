@@ -69,7 +69,7 @@ func TestMemoryToolAdds(t *testing.T) {
 	if d.Content != "- Drinks his coffee black.\n- Has a test on Friday.\n" {
 		t.Fatalf("USER.md = %q", d.Content)
 	}
-	if len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[1], "tools 0: ") || !strings.Contains(w.llmRequests[1], "Saved") {
+	if len(w.llmRequests) != 2 || !strings.Contains(w.llmRequests[1], "Saved") {
 		t.Fatalf("requests %q", w.llmRequests)
 	}
 }

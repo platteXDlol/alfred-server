@@ -30,28 +30,29 @@ func (m *Models) homeAssistantTool() llm.Tool {
 }
 
 // commandHome sends the model's sentence to HA's built-in commands, which only reach devices
-// shared with Assist, and writes the outcome to b.
-func (m *Models) commandHome(ctx context.Context, raw json.RawMessage, b *strings.Builder) (done bool) {
+// shared with Assist, and writes the outcome to b. action = something was done and b only confirms it; answer = b holds
+// HA's answer to a question.
+func (m *Models) commandHome(ctx context.Context, raw json.RawMessage, b *strings.Builder) (action, answer bool) {
 	var args struct{ Request string }
 	_ = json.Unmarshal(raw, &args) // unreadable = empty
 	request := strings.TrimSpace(args.Request)
 	fmt.Fprintf(b, "\nYou asked Home Assistant: %q\n", request)
 	if request == "" {
 		b.WriteString("Error: no command given, nothing was done. Tell the user.\n")
-		return false
+		return false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeassistant.TurnTimeout)
 	defer cancel()
-	reply, handled, err := homeassistant.Converse(ctx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), request)
+	reply, err := homeassistant.Converse(ctx, m.ha.URL, m.ha.Token, cmp.Or(m.language, "en"), request)
 	switch {
 	case err != nil:
 		slog.Warn("Home Assistant command failed", "err", err)
 		fmt.Fprintf(b, "Failed: %s It is not certain that anything was done. Tell the user briefly.\n", err)
-	case !handled:
+	case !reply.Handled:
 		b.WriteString("Home Assistant did not understand this or knows no such device; nothing was done. Tell the user that.\n")
 	default:
-		fmt.Fprintf(b, "Done. Home Assistant answered: %q\n", reply)
-		return true
+		fmt.Fprintf(b, "Done. Home Assistant answered: %q\n", reply.Text)
+		return !reply.Answer, reply.Answer
 	}
-	return false
+	return false, false
 }

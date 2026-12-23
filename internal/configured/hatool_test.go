@@ -16,7 +16,8 @@ func TestFullModelCommandsHomeAssistant(t *testing.T) {
 		reply      string
 		want, past string // in the answer request; in the history of the next turn
 	}{
-		"done":           {haDone, "Turned on the kitchen light.", "Done. The answer contains the result."},
+		"done":           {haDone, "Done.", "Done. The answer contains the result."},
+		"question":       {strings.Replace(haDone, "action_done", "query_answer", 1), "Turned on the kitchen light.", "Done. The answer contains the result."},
 		"not understood": {haNoHit, "nothing was done", "nothing was done"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -33,7 +34,7 @@ func TestFullModelCommandsHomeAssistant(t *testing.T) {
 			if want := []string{"And eggs", "Add eggs to the shopping list"}; !slices.Equal(w.haTexts, want) {
 				t.Errorf("HA heard %q, want %q", w.haTexts, want)
 			}
-			if len(w.llmRequests) != 2 || !strings.HasPrefix(w.llmRequests[1], "tools 0: ") || !strings.Contains(w.llmRequests[1], tc.want) {
+			if len(w.llmRequests) != 2 || strings.HasPrefix(w.llmRequests[1], "tools 0: ") != (name == "question") || !strings.Contains(w.llmRequests[1], tc.want) {
 				t.Fatalf("requests = %q, want %q", w.llmRequests, tc.want)
 			}
 			w.llmCommand = ""

@@ -102,6 +102,7 @@ type world struct {
 	llmThinks   []bool               // per full-model request: may it think?
 	llmHome     string               // the full model calls home_state with these JSON arguments
 	llmCommand  string               // the full model calls home_assistant with this request
+	llmSteps    []string             // tool calls (OpenAI JSON) the full model makes one step after the other
 	llmPast     []string             // tool calls and results in the history of the last request with tools
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
@@ -227,12 +228,28 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			for _, m := range req.Messages {
 				w.llmMsgs = append(w.llmMsgs, llmMsg{m.Role, m.Content})
 			}
-			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), req.Messages[len(req.Messages)-1].Content))
+			// The request text: from the user's sentence on, with the tool results of this turn.
+			i := len(req.Messages) - 1
+			for i > 0 && req.Messages[i].Role != "user" {
+				i--
+			}
+			text, step := "", 0
+			for _, m := range req.Messages[i:] {
+				text += m.Content
+				if m.Calls != nil {
+					step++
+				}
+			}
+			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), text))
 			if req.Tools != nil && w.llmRejects {
 				http.Error(rw, `{"error":{"message":"tools not supported"}}`, http.StatusBadRequest)
 				return
 			}
-			if req.Tools != nil && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "" || w.llmHome != "" || w.llmCommand != "") {
+			if req.Tools != nil && step < len(w.llmSteps) {
+				_, _ = rw.Write([]byte(`data: {"choices":[{"delta":{"tool_calls":[` + w.llmSteps[step] + `]}}]}` + "\n\ndata: [DONE]\n\n"))
+				return
+			}
+			if req.Tools != nil && step == 0 && (w.llmSearch != "" || w.llmMemory != "" || w.llmRecall != "" || w.llmWeather || w.llmTodo != "" || w.llmQuiz != "" || w.llmHome != "" || w.llmCommand != "") {
 				var calls []string
 				if w.llmSearch != "" {
 					calls = append(calls, `{"index":0,"function":{"name":"web_search","arguments":`+strconv.Quote(`{"query":"`+w.llmSearch+`"}`)+`}}`)

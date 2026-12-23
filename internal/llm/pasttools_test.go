@@ -53,3 +53,24 @@ func TestPastToolsInHistory(t *testing.T) {
 		})
 	}
 }
+
+// T44: a tool step of the running turn has the text said before the calls and no answer yet.
+func TestToolStepOfThisTurn(t *testing.T) {
+	msgs := []Message{{Role: "user", Content: "Separate them"}, {Role: "assistant", Said: "Let me see.", Used: []ToolUse{{Name: "todo_list", Args: `{"action":"read"}`, Result: "eggs and butter"}}}}
+	for kind, tc := range map[provider.Kind][3]string{
+		provider.OpenAI: {"/v1/chat/completions", `data: [DONE]`, `[{"content":"Separate them","role":"user"},` +
+			`{"content":"Let me see.","role":"assistant","tool_calls":[{"function":{"arguments":"{\"action\":\"read\"}","name":"todo_list"},"id":"call_1_0","type":"function"}]},` +
+			`{"content":"eggs and butter","role":"tool","tool_call_id":"call_1_0"}]`},
+		provider.Anthropic: {"/v1/messages", `data: {"type":"message_stop"}`, `[{"content":"Separate them","role":"user"},` +
+			`{"content":[{"text":"Let me see.","type":"text"},{"id":"call_1_0","input":{"action":"read"},"name":"todo_list","type":"tool_use"}],"role":"assistant"},` +
+			`{"content":[{"content":"eggs and butter","tool_use_id":"call_1_0","type":"tool_result"}],"role":"user"}]`},
+	} {
+		srv, req := sse(t, tc[0], tc[1])
+		if _, err := StreamTools(context.Background(), provider.NewConn(kind, srv.URL, ""), "m1", "", msgs, []Tool{webSearch}, func(string) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := json.Marshal((*req)["messages"]); string(got) != tc[2] {
+			t.Errorf("%s: messages = %s\nwant %s", kind, got, tc[2])
+		}
+	}
+}

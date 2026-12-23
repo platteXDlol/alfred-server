@@ -19,11 +19,13 @@ import (
 type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
-	// Used are the tools an assistant message of an earlier turn was based on.
+	// Used are the tools an assistant message was based on. Without Content it is a tool step of
+	// the running turn; Said is what the model said before the calls.
 	Used []ToolUse `json:"-"`
+	Said string    `json:"-"`
 }
 
-// ToolUse is a tool call of an earlier turn with its result; Args is a JSON object as text.
+// ToolUse is a tool call with its result; Args is a JSON object as text.
 type ToolUse struct {
 	Name   string `json:"name"`
 	Args   string `json:"args"`
@@ -110,6 +112,13 @@ func wire(kind provider.Kind, messages []Message, withTools bool) []any {
 	for i, m := range messages {
 		if len(m.Used) > 0 && withTools {
 			var calls, results []any
+			var said any // null without text
+			if m.Said != "" {
+				said = m.Said
+				if kind == provider.Anthropic {
+					calls = append(calls, map[string]any{"type": "text", "text": m.Said})
+				}
+			}
 			for j, u := range m.Used {
 				id := fmt.Sprintf("call_%d_%d", i, j)
 				var args map[string]any
@@ -128,10 +137,12 @@ func wire(kind provider.Kind, messages []Message, withTools bool) []any {
 			if kind == provider.Anthropic {
 				out = append(out, map[string]any{"role": "assistant", "content": calls}, map[string]any{"role": "user", "content": results})
 			} else {
-				out = append(append(out, map[string]any{"role": "assistant", "content": nil, "tool_calls": calls}), results...)
+				out = append(append(out, map[string]any{"role": "assistant", "content": said, "tool_calls": calls}), results...)
 			}
 		}
-		out = append(out, m)
+		if m.Content != "" || len(m.Used) == 0 {
+			out = append(out, m)
+		}
 	}
 	return out
 }
