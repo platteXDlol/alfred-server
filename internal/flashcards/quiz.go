@@ -98,7 +98,7 @@ func (q *Quizzes) Current(device string, idle time.Duration) *Status {
 	return nil
 }
 
-// Start begins a quiz on the deck named deckName (ignoring case and a trailing "deck"; a part of
+// Start begins a quiz on the deck named deckName (ignoring case and words like "the" and "deck"; a part of
 // the name is enough when it fits one deck), replacing the device's running quiz.
 func (q *Quizzes) Start(ctx context.Context, device, deckName string, idle time.Duration) (Status, error) {
 	decks, err := q.store.Decks(ctx)
@@ -226,8 +226,17 @@ func matchDeck(decks []Deck, want string) (Deck, error) {
 		return Deck{}, ErrNoDecks
 	}
 	norm := func(s string) string {
-		s = strings.ToLower(strings.TrimSpace(s))
-		return strings.TrimSpace(strings.TrimSuffix(s, " deck"))
+		all := strings.Fields(strings.ToLower(s))
+		words := slices.DeleteFunc(slices.Clone(all), func(w string) bool {
+			return slices.Contains([]string{"the", "my", "deck", "flashcards", "cards"}, w)
+		})
+		if len(words) == 0 { // a deck may be called "My deck"
+			words = all
+		}
+		return strings.Join(words, " ")
+	}
+	if i := slices.IndexFunc(decks, func(d Deck) bool { return strings.EqualFold(d.Name, strings.TrimSpace(want)) }); i >= 0 {
+		return decks[i], nil
 	}
 	w := norm(want)
 	if i := slices.IndexFunc(decks, func(d Deck) bool { return norm(d.Name) == w }); i >= 0 && w != "" {
