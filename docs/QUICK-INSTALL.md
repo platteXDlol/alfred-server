@@ -102,6 +102,6 @@ the Talk page cannot record. Either:
   stored keys and tokens. Without the key they cannot be read.
 - **Update**: `docker compose -f compose.image.yml pull && docker compose -f compose.image.yml up -d`.
   The database is migrated on start. To update only on purpose, pin a version in the compose file
-  (`ghcr.io/plattexdlol/alfred-server:0.4.0`).
+  (`ghcr.io/plattexdlol/alfred-server:0.4.2`).
 - **Forgot the password**: `docker compose -f compose.image.yml exec alfred-server /alfred-server reset-password`.
 - **Something is wrong**: `docker compose -f compose.image.yml logs alfred-server`.
