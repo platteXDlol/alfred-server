@@ -198,3 +198,19 @@ func TestSearchLimitAndDeletes(t *testing.T) {
 		t.Fatalf("after DeleteAll: %q", got)
 	}
 }
+
+// T32: the tools a turn used are kept with it, for the model's history.
+func TestToolsRoundTrip(t *testing.T) {
+	s, _ := newStore(t)
+	e := ex(t0, "And eggs")
+	e.Tools = []ToolUse{{Name: "todo_list", Args: `{"action":"add"}`, Result: "added"}}
+	add(t, s, "dev", e)
+	add(t, s, "dev", ex(t0.Add(time.Minute), "Thanks"))
+	got, err := s.Current(context.Background(), "dev", t0.Add(2*time.Minute), 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got[0].Tools, e.Tools) || got[1].Tools != nil {
+		t.Fatalf("tools = %+v, %+v", got[0].Tools, got[1].Tools)
+	}
+}

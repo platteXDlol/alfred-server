@@ -96,6 +96,7 @@ type world struct {
 	llmQuiz     string               // the full model calls this quiz tool: "name args"
 	llmToolText string               // the full model says this before its tool calls
 	llmNoThink  bool                 // the last full-model request switched thinking off
+	llmPast     []string             // tool calls and results in the history of the last request with tools
 	cards       *flashcards.Store    // the real store on the same database
 	quiz        *flashcards.Quizzes
 	ha          *mcp.Server // the fake Home Assistant, to add tools
@@ -192,16 +193,32 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			var req struct {
 				Kwargs   map[string]any `json:"chat_template_kwargs"`
 				Tools    []any
-				Messages []struct{ Role, Content string }
+				Messages []struct {
+					Role, Content string
+					Calls         []struct {
+						Function struct{ Name, Arguments string }
+					} `json:"tool_calls"`
+				}
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Tools != nil {
+				w.llmPast = nil
+				for _, m := range req.Messages {
+					for _, c := range m.Calls {
+						w.llmPast = append(w.llmPast, c.Function.Name+" "+c.Function.Arguments)
+					}
+					if m.Role == "tool" {
+						w.llmPast = append(w.llmPast, "result "+m.Content)
+					}
+				}
+			}
 			if req.Messages[0].Role == "system" {
 				w.llmSystem = req.Messages[0].Content
 			}
 			w.llmNoThink = req.Kwargs["enable_thinking"] == false
 			w.llmMsgs = nil
 			for _, m := range req.Messages {
-				w.llmMsgs = append(w.llmMsgs, llmMsg(m))
+				w.llmMsgs = append(w.llmMsgs, llmMsg{m.Role, m.Content})
 			}
 			w.llmRequests = append(w.llmRequests, fmt.Sprintf("tools %d: %s", len(req.Tools), req.Messages[len(req.Messages)-1].Content))
 			if req.Tools != nil && w.llmRejects {

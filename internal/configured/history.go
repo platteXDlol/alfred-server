@@ -2,6 +2,7 @@ package configured
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -65,6 +66,9 @@ func compact(es []conversations.Exchange, system string, contextTokens int) (tai
 	for start > 0 {
 		e := es[start-1]
 		n := len(e.User) + len(assistantText(e))
+		for _, u := range e.Tools {
+			n += len(u.Name) + len(u.Args) + len(u.Result)
+		}
 		limit := tailRoom
 		if start == len(es) {
 			limit = room // the last exchange may use the whole half
@@ -76,7 +80,7 @@ func compact(es []conversations.Exchange, system string, contextTokens int) (tai
 		start--
 	}
 	for _, e := range es[start:] {
-		tail = append(tail, llm.Message{Role: "user", Content: e.User}, llm.Message{Role: "assistant", Content: assistantText(e)})
+		tail = append(tail, llm.Message{Role: "user", Content: e.User}, llm.Message{Role: "assistant", Content: assistantText(e), Used: e.Tools})
 	}
 	if start == 0 {
 		return tail, ""
@@ -103,6 +107,24 @@ func compact(es []conversations.Exchange, system string, contextTokens int) (tai
 	}
 	b.WriteString(footer)
 	return tail, b.String()
+}
+
+// maxToolResult keeps a long list or forecast from filling the history.
+const maxToolResult = 500 // characters
+
+// used notes a tool of this turn for the history of the next ones. result "" = do not keep it:
+// text from the web or from old conversations must never reach a request with tools (T14).
+func (m *Models) used(name, args, result string) {
+	if result == "" {
+		result = "Done. The answer contains the result."
+	}
+	m.tools = append(m.tools, conversations.ToolUse{Name: name, Args: clip(args, 2*maxToolResult), Result: clip(result, maxToolResult)})
+}
+
+// usedHomeAssistant marks what a fast path did; the full model sees one call per request.
+func (m *Models) usedHomeAssistant(user string) {
+	args, _ := json.Marshal(map[string]string{"request": user}) // a string always marshals
+	m.used("home_assistant", string(args), "")
 }
 
 // clip cuts s to n characters (not bytes, so umlauts stay whole).
