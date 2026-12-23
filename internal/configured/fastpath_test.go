@@ -71,10 +71,12 @@ type world struct {
 	haLanguage string // language of the last /api/conversation/process request
 	llmCalls   int
 
-	mcpFail   string   // "tools/list" or "tools/call": HA answers 500 to it
-	haCalls   []string // tool calls HA received
-	fastReply string   // the fast model's answer to its tool request (OpenAI JSON)
-	fastCalls []string // "tools" or the prompt of the streamed second call
+	mcpFail         string   // "tools/list" or "tools/call": HA answers 500 to it
+	haCalls         []string // tool calls HA received
+	fastReply       string   // the fast model's answer to its tool request (OpenAI JSON)
+	fastCalls       []string // "tools" or the prompt of the streamed second call
+	fastSecond      string   // SSE body of the streamed second call ("" = "The lamp is off.")
+	fastSecondTools int      // tools offered in the streamed second call
 
 	search      settings.SearchConnection // empty = web search not set up
 	llmSearch   string                    // the full model calls web_search with this query
@@ -135,6 +137,7 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			haMCP.ServeHTTP(rw, r)
 		case "/fast/v1/chat/completions":
 			var req struct {
+				Stream   bool
 				Tools    []any
 				Messages []struct{ Role, Content string }
 			}
@@ -142,12 +145,17 @@ func newWorld(t *testing.T, haAnswer string) *world {
 			if req.Messages[0].Role == "system" {
 				w.fastSystem = req.Messages[0].Content
 			}
-			if req.Tools != nil {
+			if !req.Stream {
 				w.fastCalls = append(w.fastCalls, fmt.Sprintf("tools %d", len(req.Tools)))
 				_, _ = rw.Write([]byte(w.fastReply))
 				return
 			}
 			w.fastCalls = append(w.fastCalls, req.Messages[len(req.Messages)-1].Content)
+			w.fastSecondTools = len(req.Tools)
+			if w.fastSecond != "" {
+				_, _ = rw.Write([]byte(w.fastSecond))
+				return
+			}
 			_, _ = rw.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"The lamp is off.\"}}]}\n\ndata: [DONE]\n\n"))
 		case "/llm/v1/models":
 			if w.llmContext == 0 {

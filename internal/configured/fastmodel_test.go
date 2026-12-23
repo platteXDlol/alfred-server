@@ -1,8 +1,11 @@
 package configured
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/platteXDlol/alfred-server/internal/turn"
 )
@@ -47,6 +50,34 @@ func TestFastModelActs(t *testing.T) {
 	}
 	if p := w.fastCalls[1]; !strings.Contains(p, "Turn on the kitchen light") || !strings.Contains(p, `{"success":true}`) {
 		t.Errorf("second call prompt = %q; want the user's text and HA's result", p)
+	}
+}
+
+// T29: "How is the weather?" went to HA's GetLiveContext, which knows no weather; the fast model
+// then said "the weather service is offline". Now it can hand over after the HA result too.
+func TestFastModelHandsOverAfterHomeAssistant(t *testing.T) {
+	w, m := fastSetup(t, `{"choices":[{"message":{"tool_calls":[{"function":{"name":"GetLiveContext","arguments":"{}"}}]}}]}`, false)
+	w.ha.AddTool(&mcp.Tool{Name: "GetLiveContext", InputSchema: map[string]any{"type": "object"}},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: `{"live_context":"Kitchen light: off"}`}}}, nil
+		})
+	w.fastSecond = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"hand_to_full_model\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n"
+	s, _, err := runTurn(t, m)
+	if err != nil || s.text.String() != "From the model." || s.path != turn.PathFullModel {
+		t.Fatalf("err %v, text %q, path %s", err, s.text.String(), s.path)
+	}
+	if w.fastSecondTools != 1 || !strings.Contains(w.fastCalls[1], "hand_to_full_model") {
+		t.Errorf("second call: %d tools, prompt %q; want hand_to_full_model offered", w.fastSecondTools, w.fastCalls[1])
+	}
+}
+
+// Text already spoken stays the answer: handing over then would answer twice.
+func TestFastModelSpokeThenHandsOver(t *testing.T) {
+	w, m := fastSetup(t, fastTurnOff, false)
+	w.fastSecond = "data: {\"choices\":[{\"delta\":{\"content\":\"The lamp is off.\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"hand_to_full_model\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n"
+	if s, _, err := runTurn(t, m); err != nil || s.text.String() != "The lamp is off." || w.llmCalls != 0 || s.path != turn.PathFastModel {
+		t.Fatalf("err %v, text %q, full model calls %d", err, s.text.String(), w.llmCalls)
 	}
 }
 
