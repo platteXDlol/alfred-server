@@ -17,7 +17,7 @@ Alfred is a character: 3D on a Pepper's ghost phone, 2D buddy or circle/wave on 
 and he can jump from the phone onto the screen.
 
 Alfred is the **layer** between people, rooms, devices and agents: voice, instant commands, timers, speaking up,
-approvals. Hard work goes to the agents each household plugs in (Pi, OpenCode, Claude Code, Codex, Hermes, …), which
+approvals, and the **characters** with their voice pipeline. Hard work goes to the agents each household plugs in (Pi, OpenCode, Claude Code, Codex, Hermes, …), which
 bring their own skills, MCP servers and workflows (US-22 to US-31). Without an agent, the built-in model answers.
 **Every feature must work with a local model and with a cloud model such as Claude**; small models get few,
 simple tools, and the server, not the model, enforces the rules.
@@ -62,7 +62,7 @@ user decides per provider whether it runs locally or in the cloud.
 - **M1c Agent** (`alfred-server`, `alfred-web`, `alfred-connector`; planned 2026-12-27, comes before M2), in this order:
   1. *Speaks up*: rest of US-15 (timers, alarms, reminders) and US-3 (follow-ups), basics of US-18, Telegram.
   2. *Asks first*: US-23.
-  3. *Agents*: US-29, US-31. The trial A1 comes before everything else, because it decides whether this works.
+  3. *Characters and agents*: US-32, US-29, US-31. The trial A1 comes before everything else, because it decides whether this works.
   4. *Tools*: US-22, US-28 (tasks).
   5. *Later*: US-8 routines, US-24, US-25, US-26, good-morning briefing. Planned in detail after 4.
 - **M2 Hands** (`alfred-desktop`): US-6 visible human-like control + permission file, US-7 apps
@@ -120,7 +120,7 @@ routines, permission file (per device, allow-list), proactive-speech settings pe
 
 - Alfred's own tools and his MCP servers: the server decides *allowed / ask first / off*, never the model.
 - An agent's own tools follow **the agent's** permissions; its questions reach the user through Alfred, and Alfred never
-  answers one by himself. A main agent with web access *and* a console can be tricked by a web page: Alfred cannot
+  answers one by himself. An agent with web access *and* a console can be tricked by a web page: Alfred cannot
   prevent that from outside. So agents run on their own machine or container, without Alfred's keys and with only the
   folders the user shares, and the Agents page says so.
 - Alfred has no console: his container holds the keys.
@@ -232,4 +232,6 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-27 – `alfred-connector`: ACP only defines stdin/stdout so far (a network transport is being specified), and Alfred's container has no shell, so a small program starts the agent and connects it.
 - 2026-12-27 – The built-in model stays as the default, so Alfred works without an agent, but gets no console, skills or plugins.
 - 2026-12-27 – Pi over ACP: the adapter in the official list (`svkozak/pi-acp`) ignores MCP servers from the client, `wenzewoo/pi-acp` passes them on. Chosen in the trial A1.
-- 2026-12-27 – Measured: Pi with a short prompt and one tool gives the first word after 1.1 and 1.5 s (median of 5, two runs, `hlc-coding-5.5`), like today's full model; with the owner's complete coding setup 4.5 s. A main agent needs a lean profile.
+- 2026-12-27 – Measured: Pi with a short prompt and one tool gives the first word after 1.1 and 1.5 s (median of 5, two runs, `hlc-coding-5.5`), like today's full model; with the owner's complete coding setup 4.5 s. An agent behind a character needs a lean profile.
+- 2026-12-27 – Characters (US-32, owner): name + prompt + voice + brain, per room or device, switched by voice. This is the pipeline; there is no second thing with that name. They grow out of the saved personalities (T26) and replace one main agent for everything. Speech to text, the fast paths, permissions and connections stay global.
+- 2026-12-27 – Characters, proposed with the plan: all share one memory about the user; a switch starts a new conversation and lasts until the next switch; a character never has more rights than the others.

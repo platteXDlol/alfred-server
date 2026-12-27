@@ -297,7 +297,7 @@ Deps: T24, T15b.
 
 ## M1c Agent (planned 2026-12-27)
 
-Stories US-3, 15, 18, 22, 23, 28, 29, 31. Contract tickets (P…) live in `alfred-protocol`, web tickets (W…) in
+Stories US-3, 15, 18, 22, 23, 28, 29, 31, 32. Contract tickets (P…) live in `alfred-protocol`, web tickets (W…) in
 `alfred-web`, connector tickets (R…) in the new `alfred-connector`; they are listed here so the order is in one place.
 
 ### 0. Trial
@@ -383,10 +383,37 @@ The Anthropic format is only tested against a fake. A manual test (skipped witho
 conversations against the real API. Needs an API key from the owner in `.env`.
 Deps: none.
 
-### 3. Agents
+### 3. Characters and agents
+
+**P24 Characters contract (BREAKING)** – `feat/characters`
+`/characters` replaces `/personalities`: name, prompt (a preset or own text), voice, brain (a model; connected agents
+follow with P22), language; empty = like the default character. `Settings.defaultCharacterId`; `characterId` on rooms
+and devices (null = inherit).
+
+**T62 Characters** – `feat/characters`
+Device → room → default character. The migration turns today's name, personality, voice and full model into the default
+character and every saved personality into a character of its own.
+- Given an existing installation, when it updates, then Alfred sounds and answers exactly as before.
+- Given a character on a room and another on a device in it, then the device's one speaks.
+- Given a character whose voice or model was deleted, then the default one is used and the dashboard shows it.
+- Given a deleted character, then its rooms and devices inherit again; the default one cannot be deleted.
+Deps: P24.
+
+**T63 Switch by voice** – `feat/switch-character`
+"Switch to the coach" / "Wechsle zum Coach", "back to Alfred", "Who is there?". The server recognises it before any model,
+so it is instant and works even if the current brain is broken. Changes only the device that was spoken to.
+- Given a similar name (speech is misheard), then the closest one is taken if it is clear, otherwise Alfred asks.
+- Given a switch, then the greeting comes in the new voice and a new conversation starts.
+- Given a running quiz, when switching, then the quiz ends and its progress is kept.
+- Given "Switch to the kitchen light", then nothing changes and the sentence goes on as usual.
+Deps: T62.
+
+**W23 Characters page** – create, copy, edit, hear a sample; choose one per room and device. Replaces the personality list
+in Settings. Deps: P24.
+
 
 **P22 Agents contract** – `feat/agents`
-Connectors (paired, revocable), their agents and folders, `Settings.mainAgent` (null = built-in model), jobs (agent,
+Connectors (paired, revocable), their agents and folders, an agent as the brain of a character (P24), jobs (agent,
 folder, task, state `running` / `question` / `finished` / `failed` / `stopped`, report). Between connector and server:
 ACP messages unchanged over a WebSocket.
 Deps: A1.
@@ -413,12 +440,12 @@ built-in model apply (T51). Handed over through ACP; for adapters that ignore it
 - Given a revoked connector, then its token no longer works.
 Deps: T48, T51, T53.
 
-**T54 Main agent** – `feat/main-agent`
-What the quick paths cannot answer goes to the chosen agent, with personality, language and memory as system prompt.
+**T54 Agent as the brain of a character** – `feat/agent-brain`
+What the quick paths cannot answer goes to the character's agent, with its prompt, language and the memory as system prompt.
 - Given a sentence Home Assistant understands, then the agent is not asked and the speed stays as today.
 - Given the agent is offline, then the built-in model answers and Alfred says so once.
 - Given the user interrupts, then the agent stops too.
-Deps: T53, T59.
+Deps: T53, T59, T62.
 
 **T60 Jobs for agents** – `feat/agent-jobs`
 Start, status, stop, answer by voice. Starting repeats folder and task and needs a yes (T51). The report is announced and
@@ -435,7 +462,7 @@ facts and not only what the agent claims.
 - Given a finished job with red CI, then the announcement says so.
 Deps: T60.
 
-**W21 Agents page** – connect a machine, choose the main agent, jobs, approve or refuse with the exact command shown,
+**W21 Agents page** – connect a machine, see its agents, jobs, approve or refuse with the exact command shown,
 clear warning about web access plus console. Deps: P22.
 
 **T61 Tested agents** – `test/agents`
