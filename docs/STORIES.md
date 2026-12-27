@@ -7,6 +7,10 @@ Runs on Windows, Linux, phone and ESP32 (mic + speaker). Visible as a 3D model o
 phone (Pepper's ghost) and a 2D desktop buddy / circle / wave on the desktop.
 Simple commands take seconds; deep questions may take longer.
 
+**In one sentence (owner, 2026-12-27):** everyone gets their own agent at home – as quick as Alexa for
+small requests, and able to finish whole jobs with *their* tools (MCP servers) and *their* workflows.
+Local first, but made for both local models and cloud models such as Claude.
+
 ## Architecture requirement (from user, 2026-12-07)
 - Multiple repos: **one backend**, **one main frontend**, and **separate add-on repos**
   (e.g. desktop buddy, Pepper's ghost phone app, ESP32 firmware).
@@ -97,9 +101,35 @@ Simple commands take seconds; deep questions may take longer.
 - Main frontend = web dashboard. One desktop add-on (control + look).
 - **Two phone apps**: Pepper's ghost app shows only the 3D character; the phone assistant
   app shows a circle only when spoken to (like Gemini) and controls the phone.
-- No hosted service; providers via API/MCP, user picks local or cloud. English only in v1.
+- No hosted service; providers via API/MCP, user picks local or cloud. English and German (changed 2026-12-27).
 
 ## Batch 5 (draft)
 - **US-21 Modular setup** – Self-hoster: install only the backend, then add any device
   (desktop, phone, ESP32) independently; each add-on is its own repo/release, pairs with
   the backend, and works without the others; all together they cooperate (handover, rooms).
+
+## Batch 6 (agent, validated 2026-12-27)
+- **US-22 Connect tools** – Self-hoster: adds an MCP server in the dashboard, sees its tools and sets each
+  one to *allowed*, *ask first* or *off*. New tools start as *ask first*. Alfred's own tools (e.g.
+  flashcards) can be switched off on the same page.
+- **US-23 Asks before risky actions** – Master: "Shall I really delete these 3 tasks?" → "Yes". Reading and
+  adding are free; deleting, sending and changing ask. Anything but a clear yes means no. What runs is
+  exactly what he asked about.
+- **US-24 Long jobs** – Master: "Research laptops up to 1000 francs and tell me when you're done" → Alfred
+  is free at once and reports later.
+- **US-25 Scheduled jobs** – Master: "Every Sunday, tell me what's due next week."
+- **US-26 Honest log** – Master: "What did you do today?" lists what really ran, not what the model
+  remembers; undo where the tool allows it.
+- **US-27 Hands-free** – Household member: says "Alfred" to the browser or PC, without a button.
+- **US-28 Organizes my day** – Master: "What do I have to do for school?" from tasks (Vikunja first) and,
+  later, a calendar.
+- **US-29 Manages coding agents** – Master: "Continue with ticket T22 on Alfred" → Alfred repeats project
+  and ticket, starts an agent (Pi first) on the agent machine and is free again. The agent reports when it
+  is finished, stuck or has a question; a check every 5 minutes only covers a lost connection. Then: "The
+  agent on the OpenCode LXC is finished with T22, the pull request is open and the tests are green. Shall
+  we continue with T23?" – **always asks** before the next ticket. "How far is he?" and "Stop him" work.
+  Risky approvals only in the dashboard, with the exact command. Merging stays with the Master.
+  Console tasks ("How full is the disk?") go the same way; Alfred himself has no console.
+- **US-30 My workflows** – Master: writes down how something is done ("When I say 'study evening', …") as a
+  skill in plain text; Alfred loads it when it fits. For steps that need judgement; fixed steps without a
+  model are routines (US-8).

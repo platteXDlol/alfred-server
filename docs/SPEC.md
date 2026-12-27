@@ -16,6 +16,11 @@ Simple commands feel instant (≤ 1.5 s); deep questions may take longer (≤ ~1
 Alfred is a character: 3D on a Pepper's ghost phone, 2D buddy or circle/wave on the desktop,
 and he can jump from the phone onto the screen.
 
+Alfred is also an **agent**: he finishes whole jobs with the tools (MCP servers) and workflows each
+household adds, and hands coding and console work to specialised agents (US-22 to US-30).
+**Every feature must work with a local model and with a cloud model such as Claude**; small models get few,
+simple tools, and the server, not the model, enforces the rules.
+
 Success = a self-hoster installs the backend in < 30 min, adds any device they like, and
 uses Alfred daily instead of Alexa/Gemini.
 
@@ -36,6 +41,7 @@ an optional add-on that talks to the backend only through a **documented, versio
 | `alfred-server` | Brain (Go): voice turn (STT → LLM → tools → TTS), MCP tools, memory, scheduler, permissions, device registry | new, slowcore as **template** |
 | `alfred-web` | **Main frontend**: web dashboard (setup wizard, settings, devices, memory, flashcards, permissions, chat with circle/wave). Svelte 5. Served by the backend, own repo. | new |
 | `alfred-desktop` | **One** desktop add-on (Windows, Linux, macOS): PC control + look (circle/wave or 2D buddy, can float over all windows) | new |
+| `alfred-runner` | Small Go program on the machine where coding agents run (US-29): starts Pi in RPC mode, reports back. Connects out to the backend, so that machine opens no port | new |
 | `alfred-phone` | Phone assistant app, like Gemini: circle overlay **only when spoken to**, phone control | new |
 | `alfred-hologram` | Pepper's ghost phone app: **only shows the 3D character** (emotions, idle, clothes, scenes), receives the jump | `alfred/` Android app |
 | `alfred-esp32` | Satellite firmware/config (mic + speaker, room) | new or ESPHome |
@@ -52,6 +58,12 @@ user decides per provider whether it runs locally or in the cloud.
   **M1b** (US-4, 15, 17): US-1 fast commands, US-2 deep questions with
   web search, US-3 memory + follow-ups, US-4 flashcards, US-5 easy install, US-14 local first /
   privacy, US-15 timers/weather/briefing/shopping list, US-17 personality presets, US-21 modular setup.
+- **M1c Agent** (`alfred-server`, `alfred-web`, `alfred-runner`; planned 2026-12-27, comes before M2), in this order:
+  1. *Speaks up*: rest of US-15 (timers, alarms, reminders) and US-3 (follow-ups), basics of US-18, Telegram.
+  2. *Asks first*: US-23.
+  3. *Agents*: US-29.
+  4. *Tools*: US-22, US-28 (tasks).
+  5. *Workflows*: US-30, US-8 routines, US-24, US-25, US-26, good-morning briefing. Planned in detail after 4.
 - **M2 Hands** (`alfred-desktop`): US-6 visible human-like control + permission file, US-7 apps
   and media, US-8 multi-step routines, US-9 desktop presence.
 - **M3 Body** (`alfred-hologram`, `alfred-desktop`): US-10 3D character (Pepper's ghost, emotions,
@@ -82,7 +94,7 @@ P15–P17, T21–T26, W15–W17:
 
 ## Non-goals (v1)
 - No hosted Alfred service. (Cloud **providers** are allowed – the user's choice via API/MCP.)
-- Language: **English only** in v1; other languages later.
+- Languages other than **English and German**.
 - No iOS apps (Android only).
 - Alfred never buys or pays.
 - No face recognition; presence comes from Home Assistant sensors and recent conversation.
@@ -105,6 +117,11 @@ routines, permission file (per device, allow-list), proactive-speech settings pe
   or "only Word, YT Music, Discord"); risky actions (send, delete, close unsaved) ask first;
   "Alfred, stop" or user input interrupts at once.
 
+- Tools and agents (M1c): the server decides *allowed / ask first / off* per tool, never the model. Alfred has no
+  console: his container holds the keys. Console work runs on the agent machine, limited there by Pi's
+  permission system and by what that machine can reach.
+- What agents, MCP servers and Telegram messages from others return is **outside text**: it can never trigger an action.
+
 ## Interfaces
 - Web dashboard (`alfred-web`) + HTTP API (contract in `alfred-protocol/openapi.yaml`).
 - Device protocol (voice + Alfred events: state, emotion, text, commands, handover) over Wyoming (decided); browser push-to-talk over WebSocket (`alfred-protocol/PROTOCOL.md`).
@@ -118,7 +135,7 @@ Backend: small Docker image (single Go binary + web build) + compose. Add-ons: o
 Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 
 ## Risks and open questions
-1. Milestone order M1 → M2 → M3 → M4 – assumed ok (user did not object), confirm.
+1. Order after M1c: PC control (M2), then wake word and room speaker (M4), then the 3D character (M3) – proposed, confirm when M1c is done.
 2. Jump direction (US-11): phone position set once in the dashboard – assumed ok, confirm.
 4. Desktop input emulation details.
    Risk: Linux **Wayland** restricts input emulation and always-on-top overlays; macOS needs accessibility permission.
@@ -200,3 +217,9 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-23 – Thinking per step (T38, replaces T31's meaning of "off"): the full model may think in the first step (choose tools or answer); `fullModelThinking` only decides whether it also thinks while wording the answer from tool results. Owner's models, 10 mixed conversations with HA, fast and full model: 100 of 100 steps right.
 - 2026-12-23 – Several tool steps per turn (T44, owner; replaces the single tool round of T14): the full model may call tools up to 5 times in a row, e.g. read a list, then change it. T14's rule stays: once a step brought in text from outside (web search, old conversations, `home_state`, a Home Assistant answer), the model only gets one more request, without tools. A quiz step also ends the turn, because the user has to answer. The same change never runs twice in a turn. Only the first step thinks (T38). MCP tools will use the same loop; their results count as outside text unless decided otherwise.
 - 2026-12-23 – Lists (T42, T44): one item goes through Home Assistant's own command (fast); several items and everything it does not understand go to the full model, never to the fast model, which removed the wrong item ("everything except the milk").
+- 2026-12-27 – Milestone M1c Agent before M2 (owner; replaces the order of 2026-12-23): speaking up → asking first → agents → MCP tools → workflows. Speaking up comes first because timers and agent reports both need it.
+- 2026-12-27 – Coding agents (US-29, owner): Alfred manages, he does not code. **Pi first** (rules, skills, permissions and Claude login already exist on the owner's agent machine); OpenCode possible later. Not over MCP: a job runs for an hour and asks questions in between, MCP tools are short calls. Pi's RPC mode works over stdin/stdout, hence a small `alfred-runner` next to it. Always asks before the next ticket, because the owner merges in between.
+- 2026-12-27 – No console inside Alfred: his container holds the provider keys, and speech is misheard. Console work goes to the agent machine.
+- 2026-12-27 – Telegram (owner) reaches the owner when no dashboard is open. Optional and off by default, because messages pass through Telegram's servers; long polling, so Alfred needs no public address.
+- 2026-12-27 – Languages: English and German (replaces "English only").
+- 2026-12-27 – Approvals (owner): reading and adding are free; deleting, sending and changing ask first.
