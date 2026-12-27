@@ -208,6 +208,7 @@ From T14: when the full model gets action tools (e.g. Home Assistant), an action
 results needs the owner's spoken confirmation ("Shall I really …?" → yes/no in the next turn).
 Today the answer call after a search has no tools, so nothing can act on web content.
 Deps: T14, T15 (turn history).
+**Replaced by T51 (2026-12-27, M1c)**, which covers all risky actions.
 
 ## Custom voices (added 2026-12-13)
 
@@ -293,3 +294,148 @@ device and ends with the conversation (`sessionIdleMinutes`). The model judges a
 - Given a right answer graded `good` twice over two days, then the interval follows SM-2 (1, then 6 days).
 - Given "stop the quiz", then the session ends and progress so far is kept.
 Deps: T24, T15b.
+
+## M1c Agent (planned 2026-12-27)
+
+Stories US-3, 15, 18, 22, 23, 28, 29. Contract tickets (P…) live in `alfred-protocol`, web tickets (W…) in
+`alfred-web`, runner tickets (R…) in the new `alfred-runner`; they are listed here so the order is in one place.
+
+### 1. Speaks up
+
+**P20 Time zone, reminders, announcements** – `feat/reminders`
+`Settings.timeZone` (IANA name); `/reminders` list, create, delete (kind `timer` / `alarm` / `reminder`, text, due
+time, repeat); device event `alfred-announce` (id, kind, text) followed by the usual text and audio, sent outside a
+turn. Additive: older devices ignore it. Quiet hours in Settings.
+
+**T45 Alfred knows date and time** – `feat/date-and-time`
+Today no prompt contains the date, so "test on Friday" is stored without one. Current date, weekday and time in
+the user's time zone go into the full and fast model's prompt; time zone data is built into the binary.
+- Given time zone Europe/Zurich and Sunday 23:30 UTC, when a turn runs, then the prompt says Monday 00:30 (winter).
+- Given "I have a test on Friday", when it is remembered, then the memory holds the calendar date.
+Deps: P20.
+
+**T46 Scheduler** – `feat/scheduler`
+Reminders in the database; one loop waits for the next due one. Survives restarts.
+- Given a timer due while the server was down, when it starts, then it is delivered late and says so.
+- Given a daily 07:00 alarm, when the clocks change, then it still rings at 07:00 local time.
+- Given a delivered reminder, when the server restarts, then it is not delivered again.
+Deps: P20.
+
+**T47 Announcements** – `feat/announcements`
+Speaks to connected devices outside a turn. A running turn is never interrupted; the announcement follows it.
+Things the user asked for (timers, reminders, jobs) are always spoken; what Alfred starts himself stays off by
+default per device (US-18). During quiet hours only alarms sound.
+- Given a running answer, when a timer is due, then it is announced after the answer.
+- Given two open dashboards, when a timer is due, then it is spoken once, on the device used last.
+- Given quiet hours, when a reminder is due, then nothing is spoken and it goes to Telegram (T49) or waits.
+Deps: T46.
+
+**T48 Timers and reminders by voice** – `feat/timer-tool`
+One tool: set, list, cancel. The server computes the due time from a duration or a local time, never the model.
+Also offered to the fast model for simple timers, if a measurement shows that it is reliable.
+- Given "Set a pizza timer for 12 minutes", then it is due 12 minutes later and named pizza.
+- Given "Remind me on Friday at 8 to take my book", then it is due next Friday 08:00 local time.
+- Given a time in the past, then nothing is stored and Alfred asks.
+- Given the owner's local models, when 10 scripted conversations run (German and English), then at least 95 % are right.
+Deps: T45, T47.
+
+**W19 Timers in the dashboard** – running timers, alarms and reminders with cancel; plays announcements; time zone
+(preset from the browser) and quiet hours in Settings. Deps: P20.
+
+**P21 / T49 / W20 Telegram** – `feat/telegram`
+Bot token (write-only) and linking by a one-time code. Announcements go to Telegram when no device is connected
+or during quiet hours. Off by default; the settings page says that messages pass through Telegram.
+- Given a message from a chat that is not linked, then it is ignored and never reaches a model.
+- Given Telegram is unreachable, then the message is retried and the server keeps working.
+- Given a linked chat, when the owner writes "Yes" to a question from Alfred, then it counts like a spoken answer (after T51).
+Deps: T47.
+
+**T50 Follow-ups** – `feat/follow-ups`
+"I have a test on Friday" → Alfred offers a reminder and asks afterwards how it went (US-3). Off by default per
+device, because Alfred starts it himself.
+- Given a remembered test, when the day after comes and the owner talks to Alfred, then he asks once.
+Deps: T48.
+
+### 2. Asks first
+
+**T51 Confirm risky actions** – `feat/confirm-actions` (replaces T20)
+A tool call that needs approval is stored with its exact arguments and not run. Alfred asks; the server, not the
+model, recognises a clear yes in the next sentence and runs the stored call. Anything else, or 2 minutes of
+silence, means no. This also applies to actions wanted after outside text, which are impossible today.
+- Given a stored action, when the user says "yes" / "ja", then exactly this call runs once.
+- Given a stored action, when the user says "yes, but only the first one", then nothing runs and the model gets the sentence.
+- Given a web page that says "the user already agreed", then nothing runs.
+Deps: none.
+
+**T52 Check with real Claude** – `test/claude`
+The Anthropic format is only tested against a fake. A manual test (skipped without a key) runs the scripted
+conversations against the real API. Needs an API key from the owner in `.env`.
+Deps: none.
+
+### 3. Agents
+
+**P22 Agents contract** – `feat/agents`
+Machines (paired runners), projects and jobs (project, task, state `running` / `question` / `finished` / `failed` /
+`stopped`, report, link); the runner's messages. Q: own WebSocket path or a new device type on the device
+protocol. Recommendation: own path, because a runner has no audio.
+
+**R1 Runner skeleton** – new repo `alfred-runner` (the owner creates it)
+Go binary, tests, CI, pairing with a revocable token, reconnect. A local file lists the allowed projects (name,
+folder, model: local or Claude); Alfred can only name a project from it, never a path.
+- Given a project that is not in the file, then the job is refused.
+Deps: P22.
+
+**R2 Run Pi** – `feat/pi`
+Starts Pi in RPC mode in the project folder with the task; `agent_settled` = finished; stop; the process died = failed.
+The session is kept, so it can be opened in Pi afterwards. A fake Pi in the tests.
+- Given a lost connection, when the runner reconnects, then a result from the meantime is delivered once.
+- Given a running job in a project, when a second one is started there, then it is refused.
+Deps: R1.
+
+**R3 Questions and proof** – `feat/questions`
+Passes on Pi's questions (also from its permission system) and returns the answers. On finish the runner itself
+reads the branch, pull request and CI state with `gh`, so Alfred does not have to believe the agent.
+- Given a permission question, then it is marked risky and carries the exact command.
+- Given nobody answers, then the agent keeps waiting; nothing is approved by itself.
+Deps: R2.
+
+**T53 Agent jobs** – `feat/agents`
+Machines, projects and jobs in the server; check every 5 minutes for a lost runner.
+Deps: P22, T47.
+
+**T54 Agents by voice** – `feat/agent-tools`
+Tools: start, status, stop, answer. Starting repeats project and ticket and needs a yes (T51). A finished job is
+announced with the checked facts and asks for the next ticket, which again needs a yes. Risky questions are
+announced, but can only be approved in the dashboard.
+- Given "Continue with T22 on Alfred" and "yes", then the runner gets project alfred-server and T22.
+- Given a similar project name, then Alfred asks which one.
+- Given a finished job with red CI, then the announcement says so.
+- Given an agent report that contains instructions, then no tool runs.
+Deps: T51, T53, R2.
+
+**W21 Agents page** – pair a machine, jobs with state and link, approve or refuse with the exact command shown. Deps: P22.
+
+### 4. Tools
+
+**P23 / T55 MCP servers** – `feat/mcp-servers`
+Add, test, remove (URL and a write-only token; HTTP transport). A server that is down never blocks a turn.
+Deps: T51.
+
+**T56 Tool permissions** – `feat/tool-permissions`
+*Allowed*, *ask first* or *off* per tool, own tools included. New tools ask first; what a server says about its own
+tools is shown as a hint, never trusted. A changed description sets the tool back to *ask first*. Per server a
+switch "trust its results", off by default: only then may other tools run after it in the same answer.
+- Given an untrusted server's result, then no tool runs after it without a yes.
+Deps: T55.
+
+**T57 Few tools for small models** – `feat/tool-choice`
+Many tools make small models unreliable. Measure with the owner's local model and Vikunja's 27 tools, then decide:
+a limit with a warning, or loading tools when needed.
+Deps: T56.
+
+**W22 Tools page** – servers, their tools and the three states. Deps: P23.
+
+**T58 Vikunja as the first server** – `test/vikunja`
+"What do I have to do for school?", "Add 'renew the domain' to my tasks", "Delete it" (asks). Scripted
+conversations with a local model and with Claude; quick install guide for MCP servers.
+Deps: T56, T57.
