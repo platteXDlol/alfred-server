@@ -416,7 +416,7 @@ in Settings. Deps: P24.
 Connectors (paired, revocable), their agents and folders, an agent as the brain of a character (P24), jobs (agent,
 folder, task, state `running` / `question` / `finished` / `failed` / `stopped`, report). Between connector and server:
 ACP messages unchanged over a WebSocket.
-Deps: A1.
+Deps: A1, P24.
 
 **R1 Connector** – new repo `alfred-connector` (the owner creates it)
 Go binary, tests, CI, pairing, reconnect. A local file lists agents (name, command) and allowed folders (name, path).
