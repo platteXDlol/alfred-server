@@ -139,7 +139,6 @@ func TestVoiceUploadIsCheckedAndStoresNothingOnError(t *testing.T) {
 		field  string
 	}{
 		{wavClip(t, 3), []string{"name", "Short"}, "audio"},
-		{wavClip(t, 40), []string{"name", "Long"}, "audio"},
 		{[]byte("not audio at all"), []string{"name", "Text"}, "audio"},
 		{nil, []string{"name", "No clip"}, "audio"},
 		{clip, nil, "name"},
@@ -148,12 +147,12 @@ func TestVoiceUploadIsCheckedAndStoresNothingOnError(t *testing.T) {
 	} {
 		fieldError(t, a.upload(c, tc.clip, tc.fields...), tc.field)
 	}
-	r := a.upload(c, wavClip(t, 40), "name", "Long")
-	if msg := fmt.Sprint(r.body["fields"].(map[string]any)["audio"]); msg != "Must be 5 to 30 seconds long; this clip is 40.0 s." {
+	r := a.upload(c, wavClip(t, 3), "name", "Short")
+	if msg := fmt.Sprint(r.body["fields"].(map[string]any)["audio"]); msg != "Must be at least 5 seconds long; this clip is 3.0 s." {
 		t.Errorf("message = %q", msg)
 	}
 
-	expect(t, a.upload(c, make([]byte, 10<<20+1), "name", "Huge"), http.StatusRequestEntityTooLarge, "too_large")
+	expect(t, a.upload(c, make([]byte, 100<<20+1), "name", "Huge"), http.StatusRequestEntityTooLarge, "too_large")
 	if r := a.do(c, "GET", "/voices", ""); len(r.list) != 0 {
 		t.Errorf("stored after errors: %v", r.list)
 	}
@@ -184,6 +183,42 @@ func TestVoiceUploadTranscribesAMissingReferenceText(t *testing.T) {
 	r = a.upload(c, wavClip(t, 6), "name", "Grandma")
 	if expect(t, r, http.StatusCreated, ""); r.body["referenceText"] != "Good evening, sir." {
 		t.Errorf("transcribed referenceText = %q", r.body["referenceText"])
+	}
+}
+
+// Any length may be uploaded; the first 14 s are kept, and only their words as reference text.
+func TestLongVoiceUploadIsCut(t *testing.T) {
+	a := newTestAPI(t)
+	c := a.loggedIn()
+	r := a.upload(c, wavClip(t, 40), "name", "No speech to text", "referenceText", "All the words of 40 seconds")
+	if expect(t, r, http.StatusCreated, ""); r.body["durationMs"] != 14000.0 || r.body["referenceText"] != "" {
+		t.Errorf("voice = %v; want 14 s and no text that does not fit", r.body)
+	}
+
+	heard := 0
+	stt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f, _, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		b, _ := io.ReadAll(f)
+		heard = len(b)
+		_, _ = w.Write([]byte(`{"text": "The first words"}`))
+	}))
+	t.Cleanup(stt.Close)
+	r = a.do(c, "POST", "/providers", `{"name":"Speaches","kind":"openai-compatible","baseUrl":"`+stt.URL+`/v1"}`)
+	expect(t, r, http.StatusCreated, "")
+	expect(t, a.do(c, "PATCH", "/settings", `{"models": {"speechToText": {"providerId": "`+r.body["id"].(string)+`", "model": "whisper"}}}`), http.StatusOK, "")
+	r = a.upload(c, wavClip(t, 40), "name", "Long", "referenceText", "All the words of 40 seconds")
+	if expect(t, r, http.StatusCreated, ""); r.body["referenceText"] != "The first words" || heard > 14*48000+100 {
+		t.Errorf("voice = %v, %d bytes transcribed", r.body, heard)
+	}
+
+	// Exactly 14 s is not cut, so the owner's text stays.
+	r = a.upload(c, wavClip(t, 14), "name", "Fits", "referenceText", "My words")
+	if expect(t, r, http.StatusCreated, ""); r.body["referenceText"] != "My words" || r.body["durationMs"] != 14000.0 {
+		t.Errorf("voice = %v", r.body)
 	}
 }
 

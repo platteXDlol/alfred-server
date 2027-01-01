@@ -12,14 +12,19 @@ import (
 // VoiceFormat is how custom voices are stored and sent: 24 kHz mono 16-bit PCM.
 var VoiceFormat = Format{Rate: 24000, Width: 2, Channels: 1}
 
-// MaxConvertSeconds caps the decoded length; longer uploads come back cut to it.
-const MaxConvertSeconds = "300"
+// MaxVoiceBytes is how much of a recording is used as a custom voice: the first 14 s. VoxCPM2 in
+// audio.cpp refuses recordings from just under 15 s on.
+const MaxVoiceBytes = 14 * 24000 * 2
+
+// convertSeconds caps the decoded length: a bit more than MaxVoiceBytes, so callers see that a
+// recording is longer.
+const convertSeconds = "15"
 
 // ErrUnreadable means ffmpeg could not decode the upload as audio.
 var ErrUnreadable = errors.New("not a readable audio file")
 
 // Convert decodes an uploaded recording (WAV, MP3, OGG, FLAC, M4A, WebM, …) with ffmpeg
-// and returns it as VoiceFormat PCM.
+// and returns the first 15 s as VoiceFormat PCM.
 func Convert(ctx context.Context, src []byte) ([]byte, error) {
 	// A file, not stdin: M4A often has its index at the end, which a pipe cannot seek to.
 	f, err := os.CreateTemp("", "alfred-upload-*")
@@ -35,9 +40,9 @@ func Convert(ctx context.Context, src []byte) ([]byte, error) {
 		return nil, err
 	}
 	var out, stderr bytes.Buffer
-	// -t: a small, highly compressed file could decode to hours of audio; MaxConvertSeconds bounds memory.
+	// -t: a small, highly compressed file could decode to hours of audio; this bounds memory.
 	//nolint:gosec // G204: fixed program and flags; the only variable is our own temp file
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", f.Name(), "-t", MaxConvertSeconds,
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", f.Name(), "-t", convertSeconds,
 		"-vn", "-ac", "1", "-ar", "24000", "-f", "s16le", "-acodec", "pcm_s16le", "pipe:1")
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {

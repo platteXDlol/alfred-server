@@ -47,6 +47,9 @@ func (f fakeVoices) Audio(ctx context.Context, id string) ([]byte, error) {
 	if _, err := f.Get(ctx, id); err != nil {
 		return nil, err
 	}
+	if id == "voice_long" {
+		return make([]byte, 15*48000), nil
+	}
 	return []byte{1, 0, 2, 0}, nil
 }
 
@@ -201,7 +204,7 @@ func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
 	ctx := context.Background()
 	providers := fakeProviders{"prov_audio": provider.NewConn(provider.OpenAI, srv.URL, ""), "prov_llm": {}}
 	w := newWorld(t, haNoHit)
-	vs := fakeVoices{"voice_butler": {ID: "voice_butler", ReferenceText: "Good evening, sir."}}
+	vs := fakeVoices{"voice_butler": {ID: "voice_butler", ReferenceText: "Good evening, sir."}, "voice_long": {ID: "voice_long", ReferenceText: "Too many words."}}
 	wav, _ := audio.EncodeWAV([]byte{1, 0, 2, 0}, audio.VoiceFormat)
 
 	s := complete()
@@ -229,6 +232,15 @@ func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
 	req := speak(s)
 	if ref, _ := req["voice_ref"].(map[string]any); ref["data"] != base64.StdEncoding.EncodeToString(wav) || req["reference_text"] != "Good evening, sir." {
 		t.Errorf("request = %v", req)
+	}
+
+	// Stored before recordings were cut to 14 s: VoxCPM2 refuses 15 s, and the text no longer fits.
+	s.Models.TextToSpeech.CustomVoiceID = "voice_long"
+	req = speak(s)
+	ref, _ := req["voice_ref"].(map[string]any)
+	data, _ := ref["data"].(string)
+	if b, _ := base64.StdEncoding.DecodeString(data); len(b) != 14*48000+44 || req["reference_text"] != nil {
+		t.Errorf("long voice: %d bytes, text %v", len(b), req["reference_text"])
 	}
 
 	// A voice that is gone (deleted during the turn) falls back to the provider's default voice.
