@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -219,14 +220,14 @@ func TestCustomVoiceIsSentWithEverySpeechRequest(t *testing.T) {
 			}
 			_ = pcm.Close()
 		}
-		if len(reqs) != 2 || reqs[0]["voice_ref"] != reqs[1]["voice_ref"] {
+		if len(reqs) != 2 || !reflect.DeepEqual(reqs[0]["voice_ref"], reqs[1]["voice_ref"]) {
 			t.Fatalf("requests = %v", reqs)
 		}
 		return reqs[1]
 	}
 
 	req := speak(s)
-	if req["voice_ref"] != base64.StdEncoding.EncodeToString(wav) || req["reference_text"] != "Good evening, sir." {
+	if ref, _ := req["voice_ref"].(map[string]any); ref["data"] != base64.StdEncoding.EncodeToString(wav) || req["reference_text"] != "Good evening, sir." {
 		t.Errorf("request = %v", req)
 	}
 

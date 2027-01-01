@@ -97,7 +97,8 @@ func TestSynthesizeWithCustomVoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = pcm.Close()
-	if req["voice_ref"] != base64.StdEncoding.EncodeToString(clone.WAV) || req["reference_text"] != clone.Text {
+	// audio.cpp reads a plain string as a path on its own disk.
+	if ref, _ := req["voice_ref"].(map[string]any); ref["type"] != "base64" || ref["data"] != base64.StdEncoding.EncodeToString(clone.WAV) || req["reference_text"] != clone.Text {
 		t.Fatalf("request = %v", req)
 	}
 	// retry_badcase re-renders a whole sentence, which breaks streaming.

@@ -77,7 +77,7 @@ func Synthesize(ctx context.Context, c provider.Conn, model, voice string, clone
 	req := map[string]any{"model": model, "input": text, "response_format": "pcm"}
 	switch {
 	case clone != nil:
-		req["voice_ref"] = base64.StdEncoding.EncodeToString(clone.WAV)
+		req["voice_ref"] = map[string]string{"type": "base64", "data": base64.StdEncoding.EncodeToString(clone.WAV)}
 		req["reference_text"] = clone.Text
 		// retry_badcase re-renders a whole sentence when it sounds off, which breaks streaming.
 		req["options"] = map[string]bool{"retry_badcase": false}
