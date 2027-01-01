@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/platteXDlol/alfred-server/internal/audio"
@@ -111,6 +112,10 @@ func Synthesize(ctx context.Context, c provider.Conn, model, voice string, clone
 		_ = res.Body.Close()
 		return audio.Format{}, nil, fmt.Errorf("answer is %s, not audio", ct)
 	default:
-		return rawPCM, res.Body, nil
+		f := rawPCM
+		if rate, err := strconv.ParseUint(res.Header.Get("X-Audio-Sample-Rate"), 10, 32); err == nil && rate > 0 { // audio.cpp
+			f.Rate = uint32(rate)
+		}
+		return f, res.Body, nil
 	}
 }
