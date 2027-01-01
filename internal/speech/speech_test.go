@@ -110,6 +110,29 @@ func TestSynthesizeWithCustomVoice(t *testing.T) {
 	}
 }
 
+// Newer audio.cpp versions send raw PCM and name its rate in a header (VoxCPM2: 48 kHz). Played at
+// 24 kHz the voice was slow and deep.
+func TestSynthesizePCMSampleRate(t *testing.T) {
+	for header, want := range map[string]uint32{"48000": 48000, "": 24000, "fast": 24000, "0": 24000, "-1": 24000} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/octet-stream")
+			if header != "" {
+				w.Header().Set("X-Audio-Sample-Rate", header)
+			}
+			_, _ = w.Write([]byte{1, 0, 2, 0})
+		}))
+		format, pcm, err := Synthesize(context.Background(), provider.NewConn(provider.OpenAI, srv.URL, ""), "voxcpm2", "", nil, "Hi.")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = pcm.Close()
+		srv.Close()
+		if format != (audio.Format{Rate: want, Width: 2, Channels: 1}) {
+			t.Errorf("header %q: format %+v, want rate %d", header, format, want)
+		}
+	}
+}
+
 // audio.cpp answers with a WAV file whatever response_format says.
 func TestSynthesizeWAV(t *testing.T) {
 	var req map[string]any
