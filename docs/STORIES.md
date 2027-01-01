@@ -10,6 +10,9 @@ Simple commands take seconds; deep questions may take longer.
 **In one sentence (owner, 2026-12-27):** everyone gets their own agent at home – as quick as Alexa for
 small requests, and able to finish whole jobs with *their* tools (MCP servers) and *their* workflows.
 Local first, but made for both local models and cloud models such as Claude.
+Alfred himself stays small: he is the **layer** between people, rooms, devices and agents. Everyone plugs in
+the agents they already use (Pi, OpenCode, Claude Code, Codex, Hermes, …) and keeps their workflows, skills
+and MCP servers. Without any agent he still does the everyday things.
 
 ## Architecture requirement (from user, 2026-12-07)
 - Multiple repos: **one backend**, **one main frontend**, and **separate add-on repos**
@@ -89,7 +92,8 @@ Local first, but made for both local models and cloud models such as Claude.
   (days/times), **and** presence is likely – person talked to him in the last 30 min, or a
   presence sensor/camera (via Home Assistant) reports them in the room. Used for reminders,
   follow-ups, timers, important HA events. Quiet hours / Do not disturb; alarms and
-  emergencies (smoke) always allowed.
+  emergencies (smoke) always allowed. Once there are room devices, he speaks in the room the person
+  is in, only if the user turned that on (2026-12-27).
 - **US-19 Updates and backups** – Self-hoster: pull image + restart, automatic migrations,
   version/update shown; one-click backup/restore (settings, memory, cards, routines,
   permissions); optional daily backup; device/server version mismatch shown.
@@ -123,13 +127,18 @@ Local first, but made for both local models and cloud models such as Claude.
 - **US-27 Hands-free** – Household member: says "Alfred" to the browser or PC, without a button.
 - **US-28 Organizes my day** – Master: "What do I have to do for school?" from tasks (Vikunja first) and,
   later, a calendar.
-- **US-29 Manages coding agents** – Master: "Continue with ticket T22 on Alfred" → Alfred repeats project
-  and ticket, starts an agent (Pi first) on the agent machine and is free again. The agent reports when it
-  is finished, stuck or has a question; a check every 5 minutes only covers a lost connection. Then: "The
-  agent on the OpenCode LXC is finished with T22, the pull request is open and the tests are green. Shall
-  we continue with T23?" – **always asks** before the next ticket. "How far is he?" and "Stop him" work.
-  Risky approvals only in the dashboard, with the exact command. Merging stays with the Master.
+- **US-29 Brings his own agent** – Self-hoster: adds an agent he already uses to Alfred, on any machine, and
+  keeps its skills, MCP servers, permissions and login. Each character
+  (US-32) thinks with the built-in model or with one of these agents. Nothing has to be rebuilt for Alfred.
+- **US-31 Gives jobs to agents** – Master: "Continue with ticket T22 on Alfred" → Alfred repeats project and
+  ticket, starts the agent there and is free again. It reports by itself when it is finished, stuck or has a
+  question; a check every 5 minutes only covers a lost connection. Then: "The agent on the OpenCode LXC is
+  finished with T22. Shall we continue with T23?" – **always asks** before the next ticket. "How far is he?" and
+  "Stop him" work. Risky approvals only in the dashboard, with the exact command. Merging stays with the Master.
   Console tasks ("How full is the disk?") go the same way; Alfred himself has no console.
-- **US-30 My workflows** – Master: writes down how something is done ("When I say 'study evening', …") as a
-  skill in plain text; Alfred loads it when it fits. For steps that need judgement; fixed steps without a
-  model are routines (US-8).
+- **US-30 My workflows** – Master: his workflows and skills live in his agent and work through Alfred unchanged.
+  Alfred has no skill or plugin system of his own. Fixed steps without a model are routines (US-8).
+- **US-32 Characters** – Master: creates characters, each with its own name, prompt, voice and brain (a model or a
+  connected agent). Every room has a character, a single device can differ: the butler in the living room, a study
+  coach on the PC. "Alfred, switch to the coach" changes it on this device at once, and the new character greets in its
+  own voice; "back to Alfred" works from every character. What a character leaves empty comes from the default one.

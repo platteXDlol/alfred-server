@@ -16,8 +16,9 @@ Simple commands feel instant (≤ 1.5 s); deep questions may take longer (≤ ~1
 Alfred is a character: 3D on a Pepper's ghost phone, 2D buddy or circle/wave on the desktop,
 and he can jump from the phone onto the screen.
 
-Alfred is also an **agent**: he finishes whole jobs with the tools (MCP servers) and workflows each
-household adds, and hands coding and console work to specialised agents (US-22 to US-30).
+Alfred is the **layer** between people, rooms, devices and agents: voice, instant commands, timers, speaking up,
+approvals, and the **characters** with their voice pipeline. Hard work goes to the agents each household plugs in (Pi, OpenCode, Claude Code, Codex, Hermes, …), which
+bring their own skills, MCP servers and workflows (US-22 to US-31). Without an agent, the built-in model answers.
 **Every feature must work with a local model and with a cloud model such as Claude**; small models get few,
 simple tools, and the server, not the model, enforces the rules.
 
@@ -41,7 +42,7 @@ an optional add-on that talks to the backend only through a **documented, versio
 | `alfred-server` | Brain (Go): voice turn (STT → LLM → tools → TTS), MCP tools, memory, scheduler, permissions, device registry | new, slowcore as **template** |
 | `alfred-web` | **Main frontend**: web dashboard (setup wizard, settings, devices, memory, flashcards, permissions, chat with circle/wave). Svelte 5. Served by the backend, own repo. | new |
 | `alfred-desktop` | **One** desktop add-on (Windows, Linux, macOS): PC control + look (circle/wave or 2D buddy, can float over all windows) | new |
-| `alfred-runner` | Small Go program on the machine where coding agents run (US-29): starts Pi in RPC mode, reports back. Connects out to the backend, so that machine opens no port | new |
+| `alfred-connector` | Small Go program next to the agents (US-29): starts any ACP agent and connects it to the backend. Connects out, so that machine opens no port. Also as a Docker image | new |
 | `alfred-phone` | Phone assistant app, like Gemini: circle overlay **only when spoken to**, phone control | new |
 | `alfred-hologram` | Pepper's ghost phone app: **only shows the 3D character** (emotions, idle, clothes, scenes), receives the jump | `alfred/` Android app |
 | `alfred-esp32` | Satellite firmware/config (mic + speaker, room) | new or ESPHome |
@@ -58,12 +59,12 @@ user decides per provider whether it runs locally or in the cloud.
   **M1b** (US-4, 15, 17): US-1 fast commands, US-2 deep questions with
   web search, US-3 memory + follow-ups, US-4 flashcards, US-5 easy install, US-14 local first /
   privacy, US-15 timers/weather/briefing/shopping list, US-17 personality presets, US-21 modular setup.
-- **M1c Agent** (`alfred-server`, `alfred-web`, `alfred-runner`; planned 2026-12-27, comes before M2), in this order:
+- **M1c Agent** (`alfred-server`, `alfred-web`, `alfred-connector`; planned 2026-12-27, comes before M2), in this order:
   1. *Speaks up*: rest of US-15 (timers, alarms, reminders) and US-3 (follow-ups), basics of US-18, Telegram.
   2. *Asks first*: US-23.
-  3. *Agents*: US-29.
+  3. *Characters and agents*: US-32, US-29, US-31. The trial A1 comes before everything else, because it decides whether this works.
   4. *Tools*: US-22, US-28 (tasks).
-  5. *Workflows*: US-30, US-8 routines, US-24, US-25, US-26, good-morning briefing. Planned in detail after 4.
+  5. *Later*: US-8 routines, US-24, US-25, US-26, good-morning briefing. Planned in detail after 4.
 - **M2 Hands** (`alfred-desktop`): US-6 visible human-like control + permission file, US-7 apps
   and media, US-8 multi-step routines, US-9 desktop presence.
 - **M3 Body** (`alfred-hologram`, `alfred-desktop`): US-10 3D character (Pepper's ghost, emotions,
@@ -117,15 +118,19 @@ routines, permission file (per device, allow-list), proactive-speech settings pe
   or "only Word, YT Music, Discord"); risky actions (send, delete, close unsaved) ask first;
   "Alfred, stop" or user input interrupts at once.
 
-- Tools and agents (M1c): the server decides *allowed / ask first / off* per tool, never the model. Alfred has no
-  console: his container holds the keys. Console work runs on the agent machine, limited there by Pi's
-  permission system and by what that machine can reach.
+- Alfred's own tools and his MCP servers: the server decides *allowed / ask first / off*, never the model.
+- An agent's own tools follow **the agent's** permissions; its questions reach the user through Alfred, and Alfred never
+  answers one by himself. An agent with web access *and* a console can be tricked by a web page: Alfred cannot
+  prevent that from outside. So agents run on their own machine or container, without Alfred's keys and with only the
+  folders the user shares, and the Agents page says so.
+- Alfred has no console: his container holds the keys.
 - What agents, MCP servers and Telegram messages from others return is **outside text**: it can never trigger an action.
 
 ## Interfaces
 - Web dashboard (`alfred-web`) + HTTP API (contract in `alfred-protocol/openapi.yaml`).
 - Device protocol (voice + Alfred events: state, emotion, text, commands, handover) over Wyoming (decided); browser push-to-talk over WebSocket (`alfred-protocol/PROTOCOL.md`).
 - MCP client for tools (Home Assistant, search, …).
+- **ACP** client (Agent Client Protocol) for agents; MCP server that offers Alfred's abilities to them.
 
 ## Deployment
 Backend: small Docker image (single Go binary + web build) + compose. Add-ons: own releases
@@ -223,3 +228,10 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-27 – Telegram (owner) reaches the owner when no dashboard is open. Optional and off by default, because messages pass through Telegram's servers; long polling, so Alfred needs no public address.
 - 2026-12-27 – Languages: English and German (replaces "English only").
 - 2026-12-27 – Approvals (owner): reading and adding are free; deleting, sending and changing ask first.
+- 2026-12-27 – **Pluggable agents (owner; replaces "Pi first" and the own runner protocol of the same day)**: Alfred is only the layer; each user adds the agents he already has. One standard instead of one integration per agent: **ACP**, which Pi, OpenCode, Claude Code, Codex, Hermes and many others speak, directly or through an adapter. It covers streaming text, stopping, permission questions, a system prompt and handing over MCP servers.
+- 2026-12-27 – `alfred-connector`: ACP only defines stdin/stdout so far (a network transport is being specified), and Alfred's container has no shell, so a small program starts the agent and connects it.
+- 2026-12-27 – The built-in model stays as the default, so Alfred works without an agent, but gets no console, skills or plugins.
+- 2026-12-27 – Pi over ACP: the adapter in the official list (`svkozak/pi-acp`) ignores MCP servers from the client, `wenzewoo/pi-acp` passes them on. Chosen in the trial A1.
+- 2026-12-27 – Measured: Pi with a short prompt and one tool gives the first word after 1.1 and 1.5 s (median of 5, two runs, `hlc-coding-5.5`), like today's full model; with the owner's complete coding setup 4.5 s. An agent behind a character needs a lean profile.
+- 2026-12-27 – Characters (US-32, owner): name + prompt + voice + brain, per room or device, switched by voice. This is the pipeline; there is no second thing with that name. They grow out of the saved personalities (T26) and replace one main agent for everything. Speech to text, the fast paths, permissions and connections stay global.
+- 2026-12-27 – Characters, proposed with the plan: all share one memory about the user; a switch starts a new conversation and lasts until the next switch; a character never has more rights than the others.
