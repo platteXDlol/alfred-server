@@ -235,3 +235,14 @@ Per story in [STORIES.md](STORIES.md); converted to Given/When/Then per ticket.
 - 2026-12-27 – Measured: Pi with a short prompt and one tool gives the first word after 1.1 and 1.5 s (median of 5, two runs, `hlc-coding-5.5`), like today's full model; with the owner's complete coding setup 4.5 s. An agent behind a character needs a lean profile.
 - 2026-12-27 – Characters (US-32, owner): name + prompt + voice + brain, per room or device, switched by voice. This is the pipeline; there is no second thing with that name. They grow out of the saved personalities (T26) and replace one main agent for everything. Speech to text, the fast paths, permissions and connections stay global.
 - 2026-12-27 – Characters, proposed with the plan: all share one memory about the user; a switch starts a new conversation and lasts until the next switch; a character never has more rights than the others.
+- 2026-12-27 – **Trial A1, result: ACP works.** One throwaway client drove Pi 1.12.0 (two adapters) and OpenCode 1.19.6 in a container that reached only the model server and a simulated home. Text only, not yet built into Alfred. Scripted conversations (11 steps) with `hlc-coding-5.5`:
+
+  | | right | first word, new conversation | with tools | small talk |
+  |---|---|---|---|---|
+  | Alfred today, two runs | 88/88, 54/55 | 3.6 / 3.8 s | 3.5 / 4.3 s | 1.8 / 2.0 s |
+  | Pi, thinking | 55/55 | 3.8 s | 3.4 s | 2.4 s |
+  | Pi, no thinking | 83/88 and 80/88 | 2.7 / 1.4 s | 2.5 / 1.3 s | 2.1 / 0.4 s |
+  | OpenCode, thinking | 33/33 | 8.1 s | 2.3 s | 0.9 s |
+
+  Stopping took 0.02 s or less, refused shell commands did not run, allowed ones did. The times vary because other models were loaded on the same server.
+- 2026-12-27 – What A1 means for the tickets: (1) `wenzewoo/pi-acp` hides the client's MCP tools behind a tool search; the agent then claimed it cannot check the weather. With the tools visible (one changed word, tested as a patch) it worked. `svkozak/pi-acp` ignores tools and system prompt from the client; both can be set in Pi's own files. (2) OpenCode takes no system prompt over ACP; it needs an agent in its own config. (3) Alfred has to tell the agent what the quick paths did in between, otherwise "And butter?" makes no sense. (4) OpenCode says nothing after a refused permission, so Alfred must. (5) The Pi adapter adds a line of statistics to each answer, which must not be spoken. (6) OpenCode's first answer is slow; try to prepare the session in advance.

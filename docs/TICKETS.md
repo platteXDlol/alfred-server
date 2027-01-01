@@ -444,6 +444,10 @@ Deps: T48, T51, T53.
 What the quick paths cannot answer goes to the character's agent, with its prompt, language and the memory as system prompt.
 - Given a sentence Home Assistant understands, then the agent is not asked and the speed stays as today.
 - Given the agent is offline, then the built-in model answers and Alfred says so once.
+- Given Home Assistant handled "Put milk on the list", when the user says "And butter?", then the agent knows about the milk.
+- Given a refused permission and a silent agent, then Alfred says that it was not done.
+- Given the Pi adapter's statistics line, then it is not spoken.
+- Given a new conversation, then the session is prepared in advance (measure whether that removes OpenCode's slow start).
 - Given the user interrupts, then the agent stops too.
 Deps: T53, T59, T62.
 
