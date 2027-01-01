@@ -17,9 +17,8 @@ import (
 )
 
 const (
-	maxVoiceUpload   = 10 << 20 // contract: at most 10 MB
+	maxVoiceUpload   = 100 << 20 // contract: at most 100 MB
 	minVoiceMs       = 5000
-	maxVoiceMs       = 30000
 	maxVoiceName     = 80
 	maxReferenceText = 1000
 	transcribeLimit  = time.Minute
@@ -45,9 +44,9 @@ func checkVoiceFields(fields map[string]string, name, referenceText *string) {
 }
 
 func (a *server) uploadVoice(w http.ResponseWriter, r *http.Request) {
-	// Room for the form fields and multipart framing around a 10 MB file.
+	// Room for the form fields and multipart framing around the file; above 10 MB it waits on disk.
 	r.Body = http.MaxBytesReader(w, r.Body, maxVoiceUpload+64<<10)
-	if err := r.ParseMultipartForm(maxVoiceUpload + 64<<10); err != nil { //nolint:gosec // G120: bounded by MaxBytesReader above
+	if err := r.ParseMultipartForm(10 << 20); err != nil { //nolint:gosec // G120: bounded by MaxBytesReader above
 		if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig {
 			writeTooLarge(w, r.ContentLength)
 			return
@@ -92,9 +91,13 @@ func (a *server) uploadVoice(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, r, err)
 		return
 	}
-	if ms := len(pcm) * 1000 / audio.VoiceFormat.BytesPerSecond(); ms < minVoiceMs || ms > maxVoiceMs {
-		writeFieldErrors(w, map[string]string{"audio": fmt.Sprintf("Must be 5 to 30 seconds long; this clip is %.1f s.", float64(ms)/1000)})
+	if ms := len(pcm) * 1000 / audio.VoiceFormat.BytesPerSecond(); ms < minVoiceMs {
+		writeFieldErrors(w, map[string]string{"audio": fmt.Sprintf("Must be at least 5 seconds long; this clip is %.1f s.", float64(ms)/1000)})
 		return
+	}
+	if len(pcm) > audio.MaxVoiceBytes {
+		pcm = pcm[:audio.MaxVoiceBytes]
+		referenceText = "" // the words of the whole recording do not fit its first seconds
 	}
 	if referenceText == "" {
 		referenceText = a.transcribe(r.Context(), pcm)
@@ -108,9 +111,9 @@ func (a *server) uploadVoice(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeTooLarge(w http.ResponseWriter, size int64) {
-	msg := "The file is larger than 10 MB."
+	msg := "The file is larger than 100 MB."
 	if size > maxVoiceUpload {
-		msg = fmt.Sprintf("The file is %.1f MB; the limit is 10 MB.", float64(size)/(1<<20))
+		msg = fmt.Sprintf("The file is %.1f MB; the limit is 100 MB.", float64(size)/(1<<20))
 	}
 	writeError(w, http.StatusRequestEntityTooLarge, "too_large", msg)
 }

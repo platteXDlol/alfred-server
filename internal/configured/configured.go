@@ -274,6 +274,9 @@ func loadClone(ctx context.Context, vs Voices, id string) *speech.Clone {
 	}
 	pcm, err := vs.Audio(ctx, id)
 	if err == nil {
+		if len(pcm) > audio.MaxVoiceBytes { // stored before uploads were cut
+			pcm, v.ReferenceText = pcm[:audio.MaxVoiceBytes], ""
+		}
 		var wav []byte
 		if wav, err = audio.EncodeWAV(pcm, audio.VoiceFormat); err == nil {
 			return &speech.Clone{WAV: wav, Text: v.ReferenceText}

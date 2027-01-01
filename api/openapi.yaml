@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Alfred HTTP API
-  version: 0.10.1
+  version: 0.10.2
   summary: Contract between alfred-server and alfred-web (and other HTTP clients).
   description: |
     Milestone M1a. Every endpoint lives under `/api/v1`.
@@ -686,10 +686,12 @@ paths:
       tags: [voices]
       summary: Upload a custom voice
       description: |
-        A 5–30 s recording of one person speaking, at most 10 MB. The server converts it to
-        24 kHz mono and stores it. Without `referenceText` the server transcribes the clip with the
-        configured speech to text; if that is not set or fails, `referenceText` stays empty and can be
-        edited later (voice-cloning models such as CosyVoice3 sound wrong without it).
+        A recording of one person speaking, at least 5 s long and at most 100 MB. The server converts it
+        to 24 kHz mono and stores the first 14 s (VoxCPM2 in audio.cpp takes just under 15 s by default).
+        `referenceText` must be the words of exactly what is stored. Without it, or when the recording was
+        cut, the server transcribes the stored part with the configured speech to text and ignores the
+        sent text; if that is not set or fails, `referenceText` stays empty and can be edited later
+        (voice-cloning models such as CosyVoice3 sound wrong without it).
       requestBody:
         required: true
         content:
@@ -715,18 +717,18 @@ paths:
               schema: { $ref: "#/components/schemas/Voice" }
               example: { id: voice_k3j9q2m8x1pa, name: Butler, referenceText: "Good evening, sir. Dinner is served in the east wing.", durationMs: 12400, createdAt: "2026-12-13T18:02:11Z" }
         "400":
-          description: Invalid input (name, unreadable audio, or not 5–30 s long); nothing was stored
+          description: Invalid input (name, unreadable audio, or shorter than 5 s); nothing was stored
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-              example: { code: invalid_input, message: Some fields are invalid., fields: { audio: "Must be 5 to 30 seconds long; this clip is 41.2 s." } }
+              example: { code: invalid_input, message: Some fields are invalid., fields: { audio: "Must be at least 5 seconds long; this clip is 3.2 s." } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "413":
-          description: Upload larger than 10 MB; nothing was stored
+          description: Upload larger than 100 MB; nothing was stored
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-              example: { code: too_large, message: "The file is 14.3 MB; the limit is 10 MB." }
+              example: { code: too_large, message: "The file is 143.0 MB; the limit is 100 MB." }
 
   /voices/{id}:
     parameters:
